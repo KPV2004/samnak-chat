@@ -700,10 +700,12 @@ components:
           description: An active member who can read the channel
           maxLength: 36
           type: string
-        attachments:
-          description: Uploaded files of the caller to attach
+        attachment_ids:
+          description: Uploaded files of the caller to attach; at most 10
           items:
-            $ref: "#/components/schemas/Item"
+            maxLength: 36
+            minLength: 1
+            type: string
           maxItems: 10
           type:
             - array
@@ -2575,10 +2577,12 @@ components:
           type:
             - string
             - "null"
-        attachments:
+        attachment_ids:
           description: Replace the task's files with these; omit to keep them, [] to remove all
           items:
-            $ref: "#/components/schemas/Item"
+            maxLength: 36
+            minLength: 1
+            type: string
           maxItems: 10
           type: array
         description:

@@ -59,6 +59,8 @@ type Repository interface {
 	// ListTickets returns up to f.Limit tickets the filter selects, newest
 	// first (by ID, which is a UUIDv7). BeforeID pages back from that ticket.
 	ListTickets(ctx context.Context, f TicketFilter) ([]domain.Ticket, error)
+	// ListTicketProjectIDsForUser returns boards with the user's tickets.
+	ListTicketProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
 	// CountProjectTickets counts visible tickets per board.
 	CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error)
 	// IsAgent reports whether userID is an agent of the queue.

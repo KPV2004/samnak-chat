@@ -90,18 +90,16 @@ func (h *Handler) fail(ctx context.Context, err error) error {
 
 // CreateTaskRequest is the body of POST /task/items.
 type CreateTaskRequest struct {
-	ChannelID       string     `json:"channel_id" maxLength:"36" doc:"The channel the task belongs to; the caller must be able to read it"`
-	Title           string     `json:"title" minLength:"1" maxLength:"200"`
-	Description     string     `json:"description,omitempty" maxLength:"4000"`
-	AssigneeID      string     `json:"assignee_id,omitempty" maxLength:"36" doc:"An active member who can read the channel"`
-	DueAt           *time.Time `json:"due_at,omitempty"`
-	Priority        string     `json:"priority,omitempty" enum:"low,normal,high" doc:"Defaults to normal"`
-	SourceMessageID string     `json:"source_message_id,omitempty" maxLength:"36" doc:"The message the task was created from"`
-	ProjectID       string     `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to"`
-	ProjectColumnID string     `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card starts in; must be on project_id"`
-	AttachmentIDs   []struct {
-		ID string `json:"id" minLength:"1" maxLength:"36"`
-	} `json:"attachments,omitempty" maxItems:"10" doc:"Uploaded files of the caller to attach"`
+	ChannelID       string        `json:"channel_id" maxLength:"36" doc:"The channel the task belongs to; the caller must be able to read it"`
+	Title           string        `json:"title" minLength:"1" maxLength:"200"`
+	Description     string        `json:"description,omitempty" maxLength:"4000"`
+	AssigneeID      string        `json:"assignee_id,omitempty" maxLength:"36" doc:"An active member who can read the channel"`
+	DueAt           *time.Time    `json:"due_at,omitempty"`
+	Priority        string        `json:"priority,omitempty" enum:"low,normal,high" doc:"Defaults to normal"`
+	SourceMessageID string        `json:"source_message_id,omitempty" maxLength:"36" doc:"The message the task was created from"`
+	ProjectID       string        `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to"`
+	ProjectColumnID string        `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card starts in; must be on project_id"`
+	AttachmentIDs   AttachmentIDs `json:"attachment_ids,omitempty" doc:"Uploaded files of the caller to attach; at most 10"`
 }
 
 type createInput struct {
@@ -120,7 +118,7 @@ func (h *Handler) create(ctx context.Context, in *createInput) (*taskOutput, err
 	b := in.Body
 	t, err := h.uc.Create(ctx, p, usecase.CreateInput{
 		ChannelID: b.ChannelID, Title: b.Title, Description: b.Description, AssigneeID: b.AssigneeID, DueAt: b.DueAt,
-		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID, ProjectID: b.ProjectID, ProjectColumnID: b.ProjectColumnID, AttachmentIDs: attachmentIDs(b.AttachmentIDs),
+		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID, ProjectID: b.ProjectID, ProjectColumnID: b.ProjectColumnID, AttachmentIDs: []string(b.AttachmentIDs),
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -233,9 +231,7 @@ type UpdateTaskRequest struct {
 	ProjectID       nullable[string] `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to; null removes it from the board"`
 	ProjectColumnID nullable[string] `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card sits in; must be on project_id"`
 	ProjectPosition nullable[int]    `json:"project_position,omitempty" minimum:"0" maximum:"100000" doc:"0-based place in the column"`
-	AttachmentIDs   *[]struct {
-		ID string `json:"id" minLength:"1" maxLength:"36"`
-	} `json:"attachments,omitempty" maxItems:"10" doc:"Replace the task's files with these; omit to keep them, [] to remove all"`
+	AttachmentIDs   *AttachmentIDs   `json:"attachment_ids,omitempty" doc:"Replace the task's files with these; omit to keep them, [] to remove all"`
 }
 
 type updateInput struct {
@@ -293,8 +289,8 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 	var files []string
 	if b.AttachmentIDs != nil {
 		files = make([]string, len(*b.AttachmentIDs))
-		for i, f := range *b.AttachmentIDs {
-			files[i] = f.ID
+		for i, id := range *b.AttachmentIDs {
+			files[i] = id
 		}
 	}
 	t, err := h.uc.Update(ctx, p, in.ID, patch, files)
@@ -403,16 +399,17 @@ func (h *Handler) attachmentURL(ctx context.Context, in *idInput) (*struct {
 	return out, nil
 }
 
-// attachmentIDs unpacks the create body's attachments.
-func attachmentIDs(items []struct {
-	ID string `json:"id" minLength:"1" maxLength:"36"`
-}) []string {
-	if items == nil {
-		return nil
+// AttachmentIDs is a list of attachment UUIDs. The custom schema bounds each
+// item, so the input-limit check sees a limit on the strings themselves.
+type AttachmentIDs []string
+
+func (AttachmentIDs) Schema(r huma.Registry) *huma.Schema {
+	s := *r.Schema(reflect.TypeFor[[]string](), false, "")
+	maxItems := 10
+	s.MaxItems = &maxItems
+	if s.Items != nil {
+		minLen, maxLen := 1, 36
+		s.Items.MinLength, s.Items.MaxLength = &minLen, &maxLen
 	}
-	out := make([]string, len(items))
-	for i, item := range items {
-		out[i] = item.ID
-	}
-	return out
+	return &s
 }

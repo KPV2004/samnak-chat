@@ -178,3 +178,9 @@ func (s *Service) CountProjectTicketsFor(ctx context.Context, workspaceID, userI
 	}
 	return s.d.Repo.CountProjectTickets(ctx, workspaceID, userID, admin, projectIDs)
 }
+
+// ProjectsWithUserTickets returns the boards that hold tickets the user
+// opened, for the project module's guest visibility rule.
+func (s *Service) ProjectsWithUserTickets(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return s.d.Repo.ListTicketProjectIDsForUser(ctx, workspaceID, userID)
+}

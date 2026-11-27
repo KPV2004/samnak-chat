@@ -106,6 +106,7 @@ type NewTicketInput struct {
 	Priority        Priority // empty means normal
 	SourceChannelID string
 	SourceMessageID string
+	ProjectID       string
 }
 
 // NewTicket builds a new, unassigned ticket with a checked title, description
@@ -133,7 +134,7 @@ func NewTicket(in NewTicketInput, id string, now time.Time) (Ticket, error) {
 	return Ticket{
 		ID: id, WorkspaceID: in.WorkspaceID, QueueID: in.QueueID, CategoryID: in.CategoryID,
 		Title: title, Description: in.Description, RequesterID: in.RequesterID,
-		Status: StatusNew, Priority: pr, SourceChannelID: in.SourceChannelID, SourceMessageID: in.SourceMessageID,
+		Status: StatusNew, Priority: pr, SourceChannelID: in.SourceChannelID, SourceMessageID: in.SourceMessageID, ProjectID: in.ProjectID,
 		CreatedAt: now, UpdatedAt: now,
 	}, nil
 }

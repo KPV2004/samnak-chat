@@ -44,6 +44,7 @@ func (*Module) Requires() []string { return nil }
 // Provide exposes nothing: other modules listen to the events in events.go.
 func (m *Module) Provide(s *app.Services) {
 	app.Provide[app.ProjectTicketCounter](s, ticketsPort{m: m})
+	app.Provide[app.ProjectTicketMembership](s, ticketMembersPort{m: m})
 }
 
 // ticketsPort resolves the use case on every call: Provide runs before Init.
@@ -197,4 +198,12 @@ func (n names) Names(ctx context.Context, ids []string) map[string]string {
 		out[u.ID] = u.DisplayName
 	}
 	return out
+}
+
+// ticketMembersPort resolves the use case on every call: Provide runs before
+// Init.
+type ticketMembersPort struct{ m *Module }
+
+func (t ticketMembersPort) ProjectsWithUserTickets(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return t.m.uc.ProjectsWithUserTickets(ctx, workspaceID, userID)
 }

@@ -209,6 +209,36 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) erro
 	return err
 }
 
+const listTicketProjectIDsForUser = `-- name: ListTicketProjectIDsForUser :many
+SELECT DISTINCT project_id FROM helpdesk_tickets
+WHERE workspace_id = $1 AND project_id IS NOT NULL AND requester_id = $2
+`
+
+type ListTicketProjectIDsForUserParams struct {
+	WorkspaceID uuid.UUID
+	UserID      uuid.UUID
+}
+
+func (q *Queries) ListTicketProjectIDsForUser(ctx context.Context, arg ListTicketProjectIDsForUserParams) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTicketProjectIDsForUser, arg.WorkspaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*uuid.UUID
+	for rows.Next() {
+		var project_id *uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTickets = `-- name: ListTickets :many
 SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, t.project_id, q.prefix
 FROM helpdesk_tickets t JOIN helpdesk_queues q ON q.id = t.queue_id

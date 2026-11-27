@@ -865,3 +865,31 @@ func (r *Repo) CountProjectTickets(ctx context.Context, workspaceID, userID stri
 	}
 	return out, nil
 }
+
+// ListTicketProjectIDsForUser returns the boards that hold tickets the user
+// opened, for the guest visibility rule.
+func (r *Repo) ListTicketProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	qs, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := id(userID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := qs.ListTicketProjectIDsForUser(ctx, gen.ListTicketProjectIDsForUserParams{WorkspaceID: wid, UserID: uid})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row != nil {
+			out = append(out, row.String())
+		}
+	}
+	return out, nil
+}

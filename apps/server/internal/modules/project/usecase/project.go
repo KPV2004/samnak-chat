@@ -86,7 +86,7 @@ func (s *Service) List(ctx context.Context, p app.Principal, status domain.Statu
 		return s.maybeCounts(ctx, p, items, withCounts)
 	}
 	// F1: a guest sees only boards that hold their own work.
-	ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
+	ids, err := s.guestBoards(ctx, p)
 	if err != nil {
 		return nil, err
 	}
@@ -234,7 +234,7 @@ func (s *Service) checkGuest(ctx context.Context, p app.Principal, proj domain.P
 	if p.Role != app.RoleGuest || s.d.Members == nil {
 		return nil
 	}
-	ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
+	ids, err := s.guestBoards(ctx, p)
 	if err != nil {
 		return err
 	}
@@ -252,4 +252,36 @@ func (s *Service) maybeCounts(ctx context.Context, p app.Principal, items []doma
 		return items, nil
 	}
 	return s.withCounts(ctx, p, items)
+}
+
+// guestBoards is the union of the boards a guest works on (own tasks) and the
+// boards that hold tickets they opened (F1, P5).
+func (s *Service) guestBoards(ctx context.Context, p app.Principal) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	if s.d.Members != nil {
+		ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	if s.d.TicketMembers != nil {
+		ids, err := s.d.TicketMembers.ProjectsWithUserTickets(ctx, p.WorkspaceID, p.UserID)
+		if err != nil {
+			return nil, err
+		}
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	return out, nil
 }

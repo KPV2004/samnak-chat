@@ -223,7 +223,7 @@ func (s *Service) Edit(ctx context.Context, p app.Principal, id string, in EditI
 			}
 			t.ProjectID, t.UpdatedAt = in.ProjectID, now
 			changed = true
-			if err := s.record(ctx, t, p.UserID, domain.ActionPriorityChanged, "project", t.ProjectID, false, now); err != nil {
+			if err := s.record(ctx, t, p.UserID, domain.ActionProjectChanged, "", t.ProjectID, false, now); err != nil {
 				return err
 			}
 		}

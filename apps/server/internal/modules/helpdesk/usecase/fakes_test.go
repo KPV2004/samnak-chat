@@ -656,3 +656,15 @@ func (r *memRepo) CountProjectTickets(_ context.Context, workspaceID, userID str
 	}
 	return out, nil
 }
+
+func (r *memRepo) ListTicketProjectIDsForUser(_ context.Context, workspaceID, userID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range r.tickets {
+		if t.WorkspaceID == workspaceID && t.ProjectID != "" && t.RequesterID == userID && !seen[t.ProjectID] {
+			seen[t.ProjectID] = true
+			out = append(out, t.ProjectID)
+		}
+	}
+	return out, nil
+}

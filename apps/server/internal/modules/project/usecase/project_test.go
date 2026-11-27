@@ -338,3 +338,32 @@ func TestArchiveRestoreLifecycle(t *testing.T) {
 		t.Fatalf("active list = %v", items)
 	}
 }
+
+type fakeTicketMembers struct{ ids []string }
+
+func (m fakeTicketMembers) ProjectsWithUserTickets(context.Context, string, string) ([]string, error) {
+	return m.ids, nil
+}
+
+func TestGuestSeesBoardWithOwnTicket(t *testing.T) {
+	repo, cards := newRepo(), &fakeCards{}
+	_, _ = createFor(t, repo, "Board A")
+	board, _ := createFor(t, repo, "Board B")
+	uc := usecase.New(usecase.Deps{
+		Tx: passTx{}, Repo: repo, Cards: cards,
+		Members:       fakeMembers{ids: nil},
+		TicketMembers: fakeTicketMembers{ids: []string{board.ID}},
+		Now:           func() time.Time { return time.Unix(0, 0).UTC() },
+	})
+	g := app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
+	items, err := uc.List(context.Background(), g, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != board.ID {
+		t.Fatalf("guest list = %+v, want the board with their ticket", items)
+	}
+	if _, _, err := uc.Get(context.Background(), g, board.ID); err != nil {
+		t.Fatalf("guest get: %v", err)
+	}
+}

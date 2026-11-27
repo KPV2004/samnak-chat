@@ -26,6 +26,8 @@ type Deps struct {
 	Counter app.ProjectTaskCounter
 	// Tickets counts the tickets a user may see; nil counts nothing.
 	Tickets app.ProjectTicketCounter
+	// TicketMembers answers which boards hold a user's tickets for the guest rule.
+	TicketMembers app.ProjectTicketMembership
 }
 
 // Service holds the project board flows. Every method takes the Principal and
@@ -100,18 +102,6 @@ func (s *Service) manageable(ctx context.Context, p app.Principal, id string) (d
 	}
 	if !s.canManage(p, proj) {
 		return domain.Project{}, fmt.Errorf("project %q: %w", id, app.ErrForbidden)
-	}
-	return proj, nil
-}
-
-// readable returns the project when it exists and is not archived.
-func (s *Service) readable(ctx context.Context, p app.Principal, id string) (domain.Project, error) {
-	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)
-	if err != nil {
-		return domain.Project{}, err
-	}
-	if proj.ArchivedAt != nil {
-		return domain.Project{}, notFound("project", id)
 	}
 	return proj, nil
 }

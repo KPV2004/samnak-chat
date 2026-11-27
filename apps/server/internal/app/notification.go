@@ -105,3 +105,9 @@ type ProjectTaskCounter interface {
 type ProjectTicketCounter interface {
 	CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error)
 }
+
+// ProjectTicketMembership answers which boards hold tickets a user may open.
+// The helpdesk module provides it, so a guest sees boards with their tickets.
+type ProjectTicketMembership interface {
+	ProjectsWithUserTickets(ctx context.Context, workspaceID, userID string) ([]string, error)
+}

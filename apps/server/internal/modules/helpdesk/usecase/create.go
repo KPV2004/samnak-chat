@@ -64,6 +64,7 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	in2 := domain.NewTicketInput{
 		WorkspaceID: p.WorkspaceID, QueueID: cat.QueueID, CategoryID: cat.ID, RequesterID: p.UserID,
 		Title: in.Title, Description: in.Description, Priority: in.Priority, SourceChannelID: in.SourceChannelID,
+		ProjectID: in.ProjectID,
 	}
 	if in.SourceMessageID != "" {
 		msg, err := s.readSource(ctx, p, in.SourceMessageID)
