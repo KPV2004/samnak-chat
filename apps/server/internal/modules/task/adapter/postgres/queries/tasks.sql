@@ -34,9 +34,15 @@ WHERE workspace_id = @workspace_id
   AND (sqlc.narg('due_from')::timestamptz IS NULL OR due_at >= sqlc.narg('due_from')::timestamptz)
   AND (sqlc.narg('due_before')::timestamptz IS NULL OR due_at < sqlc.narg('due_before')::timestamptz)
   AND (@open_only::boolean = false OR status <> 'done')
-  AND (sqlc.narg('after_id')::uuid IS NULL OR id < sqlc.narg('after_id')::uuid)
+  AND (
+    NOT @by_position::boolean
+    OR sqlc.narg('after_id')::uuid IS NULL
+    OR (COALESCE(project_position, 2147483647), id) > (COALESCE(sqlc.narg('after_position')::int, 2147483647), sqlc.narg('after_id')::uuid)
+  )
+  AND (@by_position::boolean OR sqlc.narg('after_id')::uuid IS NULL OR id < sqlc.narg('after_id')::uuid)
 ORDER BY
-  CASE WHEN @by_position::boolean AND project_position IS NOT NULL THEN project_position END NULLS LAST,
+  CASE WHEN @by_position::boolean THEN COALESCE(project_position, 2147483647) END ASC,
+  CASE WHEN @by_position::boolean THEN id END ASC,
   id DESC
 LIMIT @page_size;
 
@@ -76,3 +82,28 @@ WHERE id = @id AND workspace_id = @workspace_id;
 SELECT DISTINCT project_id FROM task_items
 WHERE workspace_id = @workspace_id AND project_id IS NOT NULL
   AND (creator_id = @user_id OR assignee_id = @user_id);
+
+-- name: ListProjectCardRefs :many
+SELECT project_id, channel_id FROM task_items
+WHERE workspace_id = @workspace_id AND project_id = ANY(@project_ids::uuid[]);
+
+-- name: InsertTaskAttachment :one
+INSERT INTO task_attachments (id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at)
+VALUES (@id, @task_id, @workspace_id, @uploader_id, @object_key, @file_name, @size, @mime_type, @created_at)
+RETURNING *;
+
+-- name: GetTaskAttachment :one
+SELECT * FROM task_attachments WHERE id = @id AND workspace_id = @workspace_id;
+
+-- name: ListTaskAttachments :many
+SELECT * FROM task_attachments WHERE task_id = @task_id ORDER BY created_at, id;
+
+-- name: ListTaskAttachmentsByIDs :many
+SELECT * FROM task_attachments WHERE workspace_id = @workspace_id AND id = ANY(@ids::uuid[]);
+
+-- name: ClearTaskAttachments :exec
+UPDATE task_attachments SET task_id = NULL WHERE task_id = @task_id;
+
+-- name: SetTaskAttachment :exec
+UPDATE task_attachments SET task_id = @task_id WHERE id = @id AND workspace_id = @workspace_id
+  AND (task_id IS NULL OR task_id = @task_id);

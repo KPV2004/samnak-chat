@@ -112,6 +112,15 @@ func (q *Queries) ClaimOverdue(ctx context.Context, arg ClaimOverdueParams) ([]C
 	return items, nil
 }
 
+const clearTaskAttachments = `-- name: ClearTaskAttachments :exec
+UPDATE task_attachments SET task_id = NULL WHERE task_id = $1
+`
+
+func (q *Queries) ClearTaskAttachments(ctx context.Context, taskID *uuid.UUID) error {
+	_, err := q.db.Exec(ctx, clearTaskAttachments, taskID)
+	return err
+}
+
 const getTask = `-- name: GetTask :one
 SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items WHERE id = $1 AND workspace_id = $2
 `
@@ -144,6 +153,32 @@ func (q *Queries) GetTask(ctx context.Context, arg GetTaskParams) (TaskItem, err
 		&i.ProjectID,
 		&i.ProjectColumnID,
 		&i.ProjectPosition,
+	)
+	return i, err
+}
+
+const getTaskAttachment = `-- name: GetTaskAttachment :one
+SELECT id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at FROM task_attachments WHERE id = $1 AND workspace_id = $2
+`
+
+type GetTaskAttachmentParams struct {
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+}
+
+func (q *Queries) GetTaskAttachment(ctx context.Context, arg GetTaskAttachmentParams) (TaskAttachment, error) {
+	row := q.db.QueryRow(ctx, getTaskAttachment, arg.ID, arg.WorkspaceID)
+	var i TaskAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.WorkspaceID,
+		&i.UploaderID,
+		&i.ObjectKey,
+		&i.FileName,
+		&i.Size,
+		&i.MimeType,
+		&i.CreatedAt,
 	)
 	return i, err
 }
@@ -253,6 +288,51 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (TaskIte
 	return i, err
 }
 
+const insertTaskAttachment = `-- name: InsertTaskAttachment :one
+INSERT INTO task_attachments (id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+RETURNING id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at
+`
+
+type InsertTaskAttachmentParams struct {
+	ID          uuid.UUID
+	TaskID      *uuid.UUID
+	WorkspaceID uuid.UUID
+	UploaderID  uuid.UUID
+	ObjectKey   string
+	FileName    string
+	Size        int64
+	MimeType    string
+	CreatedAt   time.Time
+}
+
+func (q *Queries) InsertTaskAttachment(ctx context.Context, arg InsertTaskAttachmentParams) (TaskAttachment, error) {
+	row := q.db.QueryRow(ctx, insertTaskAttachment,
+		arg.ID,
+		arg.TaskID,
+		arg.WorkspaceID,
+		arg.UploaderID,
+		arg.ObjectKey,
+		arg.FileName,
+		arg.Size,
+		arg.MimeType,
+		arg.CreatedAt,
+	)
+	var i TaskAttachment
+	err := row.Scan(
+		&i.ID,
+		&i.TaskID,
+		&i.WorkspaceID,
+		&i.UploaderID,
+		&i.ObjectKey,
+		&i.FileName,
+		&i.Size,
+		&i.MimeType,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listCardsInColumn = `-- name: ListCardsInColumn :many
 SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
 WHERE workspace_id = $1 AND project_id = $2 AND project_column_id = $3
@@ -305,6 +385,41 @@ func (q *Queries) ListCardsInColumn(ctx context.Context, arg ListCardsInColumnPa
 	return items, nil
 }
 
+const listProjectCardRefs = `-- name: ListProjectCardRefs :many
+SELECT project_id, channel_id FROM task_items
+WHERE workspace_id = $1 AND project_id = ANY($2::uuid[])
+`
+
+type ListProjectCardRefsParams struct {
+	WorkspaceID uuid.UUID
+	ProjectIds  []uuid.UUID
+}
+
+type ListProjectCardRefsRow struct {
+	ProjectID *uuid.UUID
+	ChannelID uuid.UUID
+}
+
+func (q *Queries) ListProjectCardRefs(ctx context.Context, arg ListProjectCardRefsParams) ([]ListProjectCardRefsRow, error) {
+	rows, err := q.db.Query(ctx, listProjectCardRefs, arg.WorkspaceID, arg.ProjectIds)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListProjectCardRefsRow
+	for rows.Next() {
+		var i ListProjectCardRefsRow
+		if err := rows.Scan(&i.ProjectID, &i.ChannelID); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listProjectIDsForUser = `-- name: ListProjectIDsForUser :many
 SELECT DISTINCT project_id FROM task_items
 WHERE workspace_id = $1 AND project_id IS NOT NULL
@@ -336,6 +451,79 @@ func (q *Queries) ListProjectIDsForUser(ctx context.Context, arg ListProjectIDsF
 	return items, nil
 }
 
+const listTaskAttachments = `-- name: ListTaskAttachments :many
+SELECT id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at FROM task_attachments WHERE task_id = $1 ORDER BY created_at, id
+`
+
+func (q *Queries) ListTaskAttachments(ctx context.Context, taskID *uuid.UUID) ([]TaskAttachment, error) {
+	rows, err := q.db.Query(ctx, listTaskAttachments, taskID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TaskAttachment
+	for rows.Next() {
+		var i TaskAttachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.WorkspaceID,
+			&i.UploaderID,
+			&i.ObjectKey,
+			&i.FileName,
+			&i.Size,
+			&i.MimeType,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listTaskAttachmentsByIDs = `-- name: ListTaskAttachmentsByIDs :many
+SELECT id, task_id, workspace_id, uploader_id, object_key, file_name, size, mime_type, created_at FROM task_attachments WHERE workspace_id = $1 AND id = ANY($2::uuid[])
+`
+
+type ListTaskAttachmentsByIDsParams struct {
+	WorkspaceID uuid.UUID
+	Ids         []uuid.UUID
+}
+
+func (q *Queries) ListTaskAttachmentsByIDs(ctx context.Context, arg ListTaskAttachmentsByIDsParams) ([]TaskAttachment, error) {
+	rows, err := q.db.Query(ctx, listTaskAttachmentsByIDs, arg.WorkspaceID, arg.Ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TaskAttachment
+	for rows.Next() {
+		var i TaskAttachment
+		if err := rows.Scan(
+			&i.ID,
+			&i.TaskID,
+			&i.WorkspaceID,
+			&i.UploaderID,
+			&i.ObjectKey,
+			&i.FileName,
+			&i.Size,
+			&i.MimeType,
+			&i.CreatedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasks = `-- name: ListTasks :many
 SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
 WHERE workspace_id = $1
@@ -348,11 +536,17 @@ WHERE workspace_id = $1
   AND ($8::timestamptz IS NULL OR due_at >= $8::timestamptz)
   AND ($9::timestamptz IS NULL OR due_at < $9::timestamptz)
   AND ($10::boolean = false OR status <> 'done')
-  AND ($11::uuid IS NULL OR id < $11::uuid)
+  AND (
+    NOT $11::boolean
+    OR $12::uuid IS NULL
+    OR (COALESCE(project_position, 2147483647), id) > (COALESCE($13::int, 2147483647), $12::uuid)
+  )
+  AND ($11::boolean OR $12::uuid IS NULL OR id < $12::uuid)
 ORDER BY
-  CASE WHEN $12::boolean AND project_position IS NOT NULL THEN project_position END NULLS LAST,
+  CASE WHEN $11::boolean THEN COALESCE(project_position, 2147483647) END ASC,
+  CASE WHEN $11::boolean THEN id END ASC,
   id DESC
-LIMIT $13
+LIMIT $14
 `
 
 type ListTasksParams struct {
@@ -366,8 +560,9 @@ type ListTasksParams struct {
 	DueFrom         *time.Time
 	DueBefore       *time.Time
 	OpenOnly        bool
-	AfterID         *uuid.UUID
 	ByPosition      bool
+	AfterID         *uuid.UUID
+	AfterPosition   pgtype.Int4
 	PageSize        int32
 }
 
@@ -383,8 +578,9 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 		arg.DueFrom,
 		arg.DueBefore,
 		arg.OpenOnly,
-		arg.AfterID,
 		arg.ByPosition,
+		arg.AfterID,
+		arg.AfterPosition,
 		arg.PageSize,
 	)
 	if err != nil {
@@ -423,6 +619,22 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 		return nil, err
 	}
 	return items, nil
+}
+
+const setTaskAttachment = `-- name: SetTaskAttachment :exec
+UPDATE task_attachments SET task_id = $1 WHERE id = $2 AND workspace_id = $3
+  AND (task_id IS NULL OR task_id = $1)
+`
+
+type SetTaskAttachmentParams struct {
+	TaskID      *uuid.UUID
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+}
+
+func (q *Queries) SetTaskAttachment(ctx context.Context, arg SetTaskAttachmentParams) error {
+	_, err := q.db.Exec(ctx, setTaskAttachment, arg.TaskID, arg.ID, arg.WorkspaceID)
+	return err
 }
 
 const setTaskMessage = `-- name: SetTaskMessage :execrows

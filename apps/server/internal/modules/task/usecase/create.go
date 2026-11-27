@@ -21,6 +21,7 @@ type CreateInput struct {
 	SourceMessageID string
 	ProjectID       string
 	ProjectColumnID string
+	AttachmentIDs   []string
 }
 
 // Create stores a task in a channel the caller can read and publishes
@@ -69,6 +70,9 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	err = s.d.Tx.Do(ctx, func(ctx context.Context) error {
 		var err error
 		if stored, err = s.d.Repo.Insert(ctx, task); err != nil {
+			return err
+		}
+		if err := s.replaceAttachments(ctx, p, stored, in.AttachmentIDs); err != nil {
 			return err
 		}
 		if err := s.publish(func(ev Events) error { return ev.Created(ctx, stored) }); err != nil {

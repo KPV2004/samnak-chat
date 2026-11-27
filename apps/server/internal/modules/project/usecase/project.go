@@ -69,7 +69,7 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectI
 }
 
 // List returns the workspace's live boards, optionally filtered by status.
-func (s *Service) List(ctx context.Context, p app.Principal, status domain.Status, archived string) ([]domain.Project, error) {
+func (s *Service) List(ctx context.Context, p app.Principal, status domain.Status, archived string, withCounts bool) ([]domain.Project, error) {
 	if status != "" && !status.Valid() {
 		return nil, invalid("status %q is not valid", status)
 	}
@@ -80,7 +80,10 @@ func (s *Service) List(ctx context.Context, p app.Principal, status domain.Statu
 	}
 	items, err := s.d.Repo.ListProjects(ctx, p.WorkspaceID, status, archived)
 	if err != nil || p.Role != app.RoleGuest || s.d.Members == nil {
-		return items, err
+		if err != nil {
+			return nil, err
+		}
+		return s.maybeCounts(ctx, p, items, withCounts)
 	}
 	// F1: a guest sees only boards that hold their own work.
 	ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
@@ -97,7 +100,7 @@ func (s *Service) List(ctx context.Context, p app.Principal, status domain.Statu
 			out = append(out, item)
 		}
 	}
-	return out, nil
+	return s.maybeCounts(ctx, p, out, withCounts)
 }
 
 // Get returns one board with its columns.
@@ -116,7 +119,11 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (domain.P
 	if err != nil {
 		return domain.Project{}, nil, err
 	}
-	return proj, cols, nil
+	counted, err := s.withCounts(ctx, p, []domain.Project{proj})
+	if err != nil {
+		return domain.Project{}, nil, err
+	}
+	return counted[0], cols, nil
 }
 
 // PatchProjectInput carries optional fields; nil means unchanged.
@@ -237,4 +244,12 @@ func (s *Service) checkGuest(ctx context.Context, p app.Principal, proj domain.P
 		}
 	}
 	return notFound("project", proj.ID)
+}
+
+// maybeCounts fills counts only when asked, so the default list stays cheap.
+func (s *Service) maybeCounts(ctx context.Context, p app.Principal, items []domain.Project, withCounts bool) ([]domain.Project, error) {
+	if !withCounts {
+		return items, nil
+	}
+	return s.withCounts(ctx, p, items)
 }

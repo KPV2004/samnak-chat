@@ -25,6 +25,24 @@ type Task struct {
 	ProjectPosition *int       `json:"project_position" doc:"0-based place in the column"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
+	Attachments     []TaskFile `json:"attachments,omitempty" doc:"Files of the task; present on a task, not in a list"`
+}
+
+// TaskFile is one file of a task.
+type TaskFile struct {
+	ID       string `json:"id"`
+	FileName string `json:"file_name"`
+	Size     int64  `json:"size"`
+	MimeType string `json:"mime_type"`
+}
+
+// ToAttachments converts a task's files.
+func ToAttachments(as []domain.Attachment) []TaskFile {
+	out := make([]TaskFile, len(as))
+	for i, a := range as {
+		out[i] = TaskFile{ID: a.ID, FileName: a.FileName, Size: a.Size, MimeType: a.MimeType}
+	}
+	return out
 }
 
 func optional(s string) *string {

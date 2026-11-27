@@ -51,6 +51,9 @@ func (m *Module) Init(d *app.Deps) error {
 	if members, ok := app.Lookup[app.ProjectMembership](d.Services); ok {
 		deps.Members = members
 	}
+	if counter, ok := app.Lookup[app.ProjectTaskCounter](d.Services); ok {
+		deps.Counter = counter
+	}
 	m.uc = usecase.New(deps)
 	return nil
 }

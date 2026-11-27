@@ -51,6 +51,8 @@ func (h *Handler) Register(api huma.API, services *app.Services) {
 	huma.Register(api, op("task-get-item", http.MethodGet, "/items/{id}", "Get one task", 0), h.get)
 	huma.Register(api, op("task-update-item", http.MethodPatch, "/items/{id}", "Edit a task: creator, assignee, owner or admin", 0), h.update)
 	huma.Register(api, op("task-move-card", http.MethodPost, "/items/{id}/move", "Move a card between board columns or reorder it", 0), h.moveCard)
+	huma.Register(api, op("task-request-upload", http.MethodPost, "/uploads", "Presign the upload of a file of at most 50 MB", http.StatusCreated), h.requestUpload)
+	huma.Register(api, op("task-get-attachment", http.MethodGet, "/attachments/{id}", "Get a download URL for a task file", 0), h.attachmentURL)
 }
 
 func principal(ctx context.Context) (app.Principal, error) {
@@ -97,6 +99,9 @@ type CreateTaskRequest struct {
 	SourceMessageID string     `json:"source_message_id,omitempty" maxLength:"36" doc:"The message the task was created from"`
 	ProjectID       string     `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to"`
 	ProjectColumnID string     `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card starts in; must be on project_id"`
+	AttachmentIDs   []struct {
+		ID string `json:"id" minLength:"1" maxLength:"36"`
+	} `json:"attachments,omitempty" maxItems:"10" doc:"Uploaded files of the caller to attach"`
 }
 
 type createInput struct {
@@ -115,7 +120,7 @@ func (h *Handler) create(ctx context.Context, in *createInput) (*taskOutput, err
 	b := in.Body
 	t, err := h.uc.Create(ctx, p, usecase.CreateInput{
 		ChannelID: b.ChannelID, Title: b.Title, Description: b.Description, AssigneeID: b.AssigneeID, DueAt: b.DueAt,
-		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID, ProjectID: b.ProjectID, ProjectColumnID: b.ProjectColumnID,
+		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID, ProjectID: b.ProjectID, ProjectColumnID: b.ProjectColumnID, AttachmentIDs: attachmentIDs(b.AttachmentIDs),
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -131,7 +136,7 @@ type listInput struct {
 	ProjectID string `query:"project_id" maxLength:"36" doc:"Only cards of this board"`
 	ColumnID  string `query:"project_column_id" maxLength:"36" doc:"Only cards in this column"`
 	Due       string `query:"due" enum:"overdue,today,week" doc:"overdue: past due and not done. today: due this UTC day. week: due from the start of this UTC day for seven days"`
-	Cursor    string `query:"cursor" maxLength:"36" doc:"next_cursor of the previous page"`
+	Cursor    string `query:"cursor" maxLength:"256" doc:"next_cursor of the previous page; opaque on a board"`
 	Limit     int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Page size"`
 }
 
@@ -182,7 +187,13 @@ func (h *Handler) get(ctx context.Context, in *idInput) (*taskOutput, error) {
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	return &taskOutput{Body: wire.ToTask(t)}, nil
+	body := wire.ToTask(t)
+	files, err := h.uc.AttachmentsOf(ctx, t.ID)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	body.Attachments = wire.ToAttachments(files)
+	return &taskOutput{Body: body}, nil
 }
 
 // nullable is a JSON field that can be absent (leave alone), null (clear) or
@@ -222,6 +233,9 @@ type UpdateTaskRequest struct {
 	ProjectID       nullable[string] `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to; null removes it from the board"`
 	ProjectColumnID nullable[string] `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card sits in; must be on project_id"`
 	ProjectPosition nullable[int]    `json:"project_position,omitempty" minimum:"0" maximum:"100000" doc:"0-based place in the column"`
+	AttachmentIDs   *[]struct {
+		ID string `json:"id" minLength:"1" maxLength:"36"`
+	} `json:"attachments,omitempty" maxItems:"10" doc:"Replace the task's files with these; omit to keep them, [] to remove all"`
 }
 
 type updateInput struct {
@@ -276,7 +290,14 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 			patch.Position = &v
 		}
 	}
-	t, err := h.uc.Update(ctx, p, in.ID, patch)
+	var files []string
+	if b.AttachmentIDs != nil {
+		files = make([]string, len(*b.AttachmentIDs))
+		for i, f := range *b.AttachmentIDs {
+			files[i] = f.ID
+		}
+	}
+	t, err := h.uc.Update(ctx, p, in.ID, patch, files)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
@@ -301,4 +322,97 @@ func (h *Handler) moveCard(ctx context.Context, in *moveInput) (*taskOutput, err
 		return nil, h.fail(ctx, err)
 	}
 	return &taskOutput{Body: wire.ToTask(t)}, nil
+}
+
+// detail returns a task with its files.
+func (h *Handler) detail(ctx context.Context, t domain.Task) (*taskOutput, error) {
+	body := wire.ToTask(t)
+	files, err := h.uc.AttachmentsOf(ctx, t.ID)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	body.Attachments = wire.ToAttachments(files)
+	return &taskOutput{Body: body}, nil
+}
+
+// TaskUpload is the request the client makes to object storage.
+type TaskUpload struct {
+	URL       string            `json:"url" doc:"Presigned URL; send the file bytes to it"`
+	Method    string            `json:"method"`
+	Headers   map[string]string `json:"headers" nullable:"false" doc:"Send exactly these headers"`
+	ExpiresAt time.Time         `json:"expires_at"`
+}
+
+type uploadInput struct {
+	Body struct {
+		FileName string `json:"file_name" minLength:"1" maxLength:"255"`
+		Size     int64  `json:"size" minimum:"1" maximum:"52428800" doc:"Bytes, at most 50 MB"`
+		MimeType string `json:"mime_type" minLength:"3" maxLength:"127" example:"application/pdf"`
+	}
+}
+
+func (h *Handler) requestUpload(ctx context.Context, in *uploadInput) (*struct {
+	Body struct {
+		AttachmentID string     `json:"attachment_id" doc:"Pass it in attachment_ids when creating or editing the task"`
+		Upload       TaskUpload `json:"upload" doc:"Upload with PUT before attaching; expires after 15 minutes"`
+	}
+}, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	up, err := h.uc.RequestUpload(ctx, p, usecase.UploadInput{FileName: in.Body.FileName, Size: in.Body.Size, MimeType: in.Body.MimeType})
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	out := &struct {
+		Body struct {
+			AttachmentID string     `json:"attachment_id" doc:"Pass it in attachment_ids when creating or editing the task"`
+			Upload       TaskUpload `json:"upload" doc:"Upload with PUT before attaching; expires after 15 minutes"`
+		}
+	}{}
+	out.Body.AttachmentID = up.AttachmentID
+	out.Body.Upload = TaskUpload{URL: up.Request.URL, Method: up.Request.Method, Headers: up.Request.Headers, ExpiresAt: up.Request.ExpiresAt.UTC()}
+	if out.Body.Upload.Headers == nil {
+		out.Body.Upload.Headers = map[string]string{}
+	}
+	return out, nil
+}
+
+func (h *Handler) attachmentURL(ctx context.Context, in *idInput) (*struct {
+	Body struct {
+		URL       string    `json:"url"`
+		ExpiresAt time.Time `json:"expires_at"`
+	}
+}, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	req, err := h.uc.AttachmentURL(ctx, p, in.ID)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	out := &struct {
+		Body struct {
+			URL       string    `json:"url"`
+			ExpiresAt time.Time `json:"expires_at"`
+		}
+	}{}
+	out.Body.URL, out.Body.ExpiresAt = req.URL, req.ExpiresAt.UTC()
+	return out, nil
+}
+
+// attachmentIDs unpacks the create body's attachments.
+func attachmentIDs(items []struct {
+	ID string `json:"id" minLength:"1" maxLength:"36"`
+}) []string {
+	if items == nil {
+		return nil
+	}
+	out := make([]string, len(items))
+	for i, item := range items {
+		out[i] = item.ID
+	}
+	return out
 }

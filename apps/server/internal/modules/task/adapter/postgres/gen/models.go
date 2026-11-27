@@ -11,6 +11,18 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 )
 
+type TaskAttachment struct {
+	ID          uuid.UUID
+	TaskID      *uuid.UUID
+	WorkspaceID uuid.UUID
+	UploaderID  uuid.UUID
+	ObjectKey   string
+	FileName    string
+	Size        int64
+	MimeType    string
+	CreatedAt   time.Time
+}
+
 type TaskItem struct {
 	ID              uuid.UUID
 	WorkspaceID     uuid.UUID

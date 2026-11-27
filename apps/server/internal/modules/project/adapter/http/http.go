@@ -45,6 +45,7 @@ type Project struct {
 	CreatedAt   time.Time  `json:"created_at"`
 	UpdatedAt   time.Time  `json:"updated_at"`
 	ArchivedAt  *time.Time `json:"archived_at"`
+	TaskCount   int        `json:"task_count" doc:"Cards the caller can read on this board; always set on a board, 0 in a list unless with_counts is true"`
 }
 
 // Column is the API shape of one board column.
@@ -61,6 +62,7 @@ func toProject(p domain.Project) Project {
 	return Project{
 		ID: p.ID, WorkspaceID: p.WorkspaceID, Name: p.Name, Description: p.Description, Status: string(p.Status),
 		DueAt: p.DueAt, CreatedBy: p.CreatedBy, CreatedAt: p.CreatedAt, UpdatedAt: p.UpdatedAt, ArchivedAt: p.ArchivedAt,
+		TaskCount: p.TaskCount,
 	}
 }
 
@@ -187,8 +189,9 @@ func (h *Handler) create(ctx context.Context, in *struct{ Body CreateRequest }) 
 }
 
 type listInput struct {
-	Status   string `query:"status" enum:"active,in_progress,completed" doc:"Filter by status"`
-	Archived string `query:"archived" enum:"active,archived,all" default:"active" doc:"active (the default) hides archived boards; all shows both"`
+	Status     string `query:"status" enum:"active,in_progress,completed" doc:"Filter by status"`
+	Archived   string `query:"archived" enum:"active,archived,all" default:"active" doc:"active (the default) hides archived boards; all shows both"`
+	WithCounts bool   `query:"with_counts" default:"false" doc:"Count the cards the caller can read on each board"`
 }
 
 type listOutput struct {
@@ -202,7 +205,7 @@ func (h *Handler) list(ctx context.Context, in *listInput) (*listOutput, error) 
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	items, err := h.uc.List(ctx, p, domain.Status(in.Status), in.Archived)
+	items, err := h.uc.List(ctx, p, domain.Status(in.Status), in.Archived, in.WithCounts)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}

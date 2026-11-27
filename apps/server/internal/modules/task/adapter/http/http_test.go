@@ -53,8 +53,9 @@ func (f fakeRoles) Role(_ context.Context, workspaceID, userID string) (app.Role
 // memRepo is a small in-memory usecase.Repository: the handlers are what is
 // under test here, the SQL has its own tests.
 type memRepo struct {
-	mu    sync.Mutex
-	tasks map[string]domain.Task
+	mu          sync.Mutex
+	tasks       map[string]domain.Task
+	attachments map[string]domain.Attachment
 }
 
 func (r *memRepo) Insert(_ context.Context, t domain.Task) (domain.Task, error) {
@@ -95,7 +96,9 @@ func (r *memRepo) List(_ context.Context, workspaceID string, f usecase.Filter, 
 	for _, t := range r.tasks {
 		if t.WorkspaceID != workspaceID || (f.AssigneeID != "" && t.AssigneeID != f.AssigneeID) || (f.CreatorID != "" && t.CreatorID != f.CreatorID) ||
 			(f.ProjectID != "" && t.ProjectID != f.ProjectID) || (f.ColumnID != "" && t.ProjectColumnID != f.ColumnID) ||
-			(len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status)) || (afterID != "" && t.ID >= afterID) {
+			(f.ProjectID != "" && f.AfterPosition != nil && !afterCard(t, *f.AfterPosition, afterID)) ||
+			(len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status)) ||
+			((f.ProjectID == "" && f.ColumnID == "") && afterID != "" && t.ID >= afterID) {
 			continue
 		}
 		out = append(out, t)
@@ -161,7 +164,7 @@ func newEnv(t *testing.T) *env {
 // the handlers write to, so a test can change the first and watch the second.
 func newEnvWith(t *testing.T, events usecase.Events, log *slog.Logger) *env {
 	t.Helper()
-	repo := &memRepo{tasks: map[string]domain.Task{}}
+	repo := &memRepo{tasks: map[string]domain.Task{}, attachments: map[string]domain.Attachment{}}
 	uc := usecase.New(usecase.Deps{
 		Tx: noopTx{}, Repo: repo, Events: events,
 		Channels: readers{ch + "/" + alice: true, ch + "/" + bob: true, ch + "/" + admin: true, ch + "/" + carol: true, ch2 + "/" + admin: true},
@@ -602,6 +605,65 @@ func (r *memRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID s
 	return out, nil
 }
 
+// afterCard reports whether t sorts after the (position, id) cursor.
+func afterCard(t domain.Task, position int, id string) bool {
+	p := 2147483647
+	if t.ProjectPosition != nil {
+		p = *t.ProjectPosition
+	}
+	if p != position {
+		return p > position
+	}
+	return t.ID > id
+}
+
+func TestListByProjectPagesWithAnOpaqueCursor(t *testing.T) {
+	e := newEnv(t)
+	const project = "0193f0f0-0000-7000-8000-0000000000f1"
+	const column = "0193f0f0-0000-7000-8000-0000000000f2"
+	var titles []string
+	for i := range 5 {
+		title := fmt.Sprintf("c%d", i)
+		made := e.create("alice", map[string]any{"channel_id": ch, "title": title})
+		task := e.repo.tasks[made.ID]
+		task.ProjectID, task.ProjectColumnID = project, column
+		pos := i
+		task.ProjectPosition = &pos
+		e.repo.tasks[task.ID] = task
+		titles = append(titles, title)
+	}
+	var got []string
+	cursor := ""
+	for page := 0; page < 3; page++ {
+		q := "/items?project_id=" + project + "&project_column_id=" + column + "&limit=2"
+		if cursor != "" {
+			q += "&cursor=" + cursor
+		}
+		r := e.do(http.MethodGet, q, "alice", nil)
+		if r.Code != 200 {
+			t.Fatalf("page %d = %d %s", page, r.Code, r.Body)
+		}
+		var body pageBody
+		r.decode(t, &body)
+		for _, item := range body.Items {
+			got = append(got, item.Title)
+		}
+		if body.NextCursor == nil {
+			break
+		}
+		cursor = *body.NextCursor
+	}
+	if strings.Join(got, ",") != "c0,c1,c2,c3,c4" {
+		t.Fatalf("paged order = %v", got)
+	}
+	// A cursor from another column is refused.
+	const other = "0193f0f0-0000-7000-8000-0000000000f3"
+	r := e.do(http.MethodGet, "/items?project_id="+project+"&project_column_id="+other+"&cursor="+cursor, "alice", nil)
+	if r.Code != 400 {
+		t.Fatalf("foreign cursor = %d, want 400", r.Code)
+	}
+}
+
 func TestListByProjectReturnsPlacementAndPositionOrder(t *testing.T) {
 	e := newEnv(t)
 	const project = "0193f0f0-0000-7000-8000-0000000000e1"
@@ -637,4 +699,71 @@ func TestListByProjectReturnsPlacementAndPositionOrder(t *testing.T) {
 			t.Fatalf("%s position = %v, want %d", item.Title, item.ProjectPosition, i)
 		}
 	}
+}
+
+func (r *memRepo) ListProjectCardRefs(_ context.Context, workspaceID string, projectIDs []string) ([]usecase.ProjectCardRef, error) {
+	want := map[string]bool{}
+	for _, id := range projectIDs {
+		want[id] = true
+	}
+	var out []usecase.ProjectCardRef
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && want[t.ProjectID] {
+			out = append(out, usecase.ProjectCardRef{ProjectID: t.ProjectID, ChannelID: t.ChannelID})
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) InsertAttachment(_ context.Context, a domain.Attachment) (domain.Attachment, error) {
+	r.attachments[a.ID] = a
+	return a, nil
+}
+
+func (r *memRepo) Attachment(_ context.Context, workspaceID, attachmentID string) (domain.Attachment, error) {
+	a, ok := r.attachments[attachmentID]
+	if !ok || a.WorkspaceID != workspaceID {
+		return domain.Attachment{}, fmt.Errorf("attachment: %w", app.ErrNotFound)
+	}
+	return a, nil
+}
+
+func (r *memRepo) AttachmentsByIDs(_ context.Context, workspaceID string, ids []string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) AttachmentsOf(_ context.Context, taskID string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, a := range r.attachments {
+		if a.TaskID == taskID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) ReplaceTaskAttachments(_ context.Context, workspaceID, taskID string, ids []string) error {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for id, a := range r.attachments {
+		if a.TaskID == taskID {
+			a.TaskID = ""
+			r.attachments[id] = a
+		}
+	}
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			a.TaskID = taskID
+			r.attachments[id] = a
+		}
+	}
+	return nil
 }

@@ -9,6 +9,12 @@ import (
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/domain"
 )
 
+// ProjectCardRef is one card's board and channel.
+type ProjectCardRef struct {
+	ProjectID string
+	ChannelID string
+}
+
 // Filter narrows a task list. Empty fields do not filter.
 type Filter struct {
 	AssigneeID string
@@ -21,6 +27,9 @@ type Filter struct {
 	// a due date never match when either is set.
 	DueFrom   *time.Time
 	DueBefore *time.Time
+	// AfterPosition and AfterID are the keyset of a board page: the next page
+	// starts after this (position, id). AfterPosition nil means no cursor.
+	AfterPosition *int
 	// OpenOnly leaves out done tasks.
 	OpenOnly bool
 }
@@ -52,6 +61,19 @@ type Repository interface {
 	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
 	// UpdateCard writes only the card placement of a task.
 	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error
+	// InsertAttachment records an uploaded file.
+	InsertAttachment(ctx context.Context, a domain.Attachment) (domain.Attachment, error)
+	// Attachment returns one file of the workspace.
+	Attachment(ctx context.Context, workspaceID, id string) (domain.Attachment, error)
+	// AttachmentsByIDs returns the files of the workspace among ids.
+	AttachmentsByIDs(ctx context.Context, workspaceID string, ids []string) ([]domain.Attachment, error)
+	// AttachmentsOf returns a task's files.
+	AttachmentsOf(ctx context.Context, taskID string) ([]domain.Attachment, error)
+	// ReplaceTaskAttachments makes ids the task's exact set of files: files
+	// left out go back to unused.
+	ReplaceTaskAttachments(ctx context.Context, workspaceID, taskID string, ids []string) error
+	// ListProjectCardRefs returns the board and channel of every card on the boards.
+	ListProjectCardRefs(ctx context.Context, workspaceID string, projectIDs []string) ([]ProjectCardRef, error)
 	// ListProjectIDsForUser returns the boards a user works on.
 	ListProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
 	// List returns up to limit tasks newest first (by ID, which is a UUIDv7).

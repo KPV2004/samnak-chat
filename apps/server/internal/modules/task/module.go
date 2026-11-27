@@ -52,6 +52,7 @@ func (*Module) Requires() []string { return nil }
 func (m *Module) Provide(s *app.Services) {
 	app.Provide[app.ProjectCards](s, cardsPort{m: m})
 	app.Provide[app.ProjectMembership](s, membershipPort{m: m})
+	app.Provide[app.ProjectTaskCounter](s, counterPort{m: m})
 }
 
 // cardsPort resolves the use case on every call: Provide runs before Init.
@@ -75,7 +76,7 @@ func (m *Module) Init(d *app.Deps) error {
 	pool, _ := d.Platform["db"].(*pgxpool.Pool)
 
 	deps := usecase.Deps{
-		Tx: d.Tx, Repo: postgres.New(pool), Events: publisher{bus: d.Bus}, Log: m.log, Now: time.Now,
+		Tx: d.Tx, Repo: postgres.New(pool), Events: publisher{bus: d.Bus}, Log: m.log, Now: time.Now, Storage: d.Storage,
 	}
 	if access, ok := app.Lookup[app.ChannelAccess](d.Services); ok {
 		deps.Channels = access
@@ -229,4 +230,11 @@ type membershipPort struct{ m *Module }
 
 func (p membershipPort) ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
 	return p.m.uc.ProjectIDsForUser(ctx, workspaceID, userID)
+}
+
+// counterPort resolves the use case on every call: Provide runs before Init.
+type counterPort struct{ m *Module }
+
+func (c counterPort) CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error) {
+	return c.m.uc.CountProjectTasks(ctx, workspaceID, userID, projectIDs)
 }

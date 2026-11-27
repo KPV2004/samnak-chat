@@ -245,7 +245,8 @@ func (r *Repo) List(ctx context.Context, workspaceID string, f usecase.Filter, a
 	}
 	p := gen.ListTasksParams{
 		Statuses: make([]string, len(f.Statuses)), DueFrom: utc(f.DueFrom), DueBefore: utc(f.DueBefore),
-		OpenOnly: f.OpenOnly, PageSize: int32(limit), ByPosition: f.ProjectID != "",
+		OpenOnly: f.OpenOnly, PageSize: int32(limit), ByPosition: f.ProjectID != "" || f.ColumnID != "",
+		AfterPosition: posInt(f.AfterPosition),
 	}
 	for i, s := range f.Statuses {
 		p.Statuses[i] = string(s)
@@ -389,4 +390,163 @@ func (r *Repo) ListProjectIDsForUser(ctx context.Context, workspaceID, userID st
 		}
 	}
 	return out, nil
+}
+
+// ListProjectCardRefs returns the board and channel of every card on the given
+// boards.
+func (r *Repo) ListProjectCardRefs(ctx context.Context, workspaceID string, projectIDs []string) ([]usecase.ProjectCardRef, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(projectIDs))
+	for _, raw := range projectIDs {
+		pid, err := id(raw)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, pid)
+	}
+	rows, err := q.ListProjectCardRefs(ctx, gen.ListProjectCardRefsParams{WorkspaceID: wid, ProjectIds: ids})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]usecase.ProjectCardRef, len(rows))
+	for i, row := range rows {
+		out[i] = usecase.ProjectCardRef{ProjectID: str(row.ProjectID), ChannelID: row.ChannelID.String()}
+	}
+	return out, nil
+}
+
+func attachmentOf(row gen.TaskAttachment) domain.Attachment {
+	return domain.Attachment{
+		ID: row.ID.String(), TaskID: str(row.TaskID), WorkspaceID: row.WorkspaceID.String(), UploaderID: row.UploaderID.String(),
+		ObjectKey: row.ObjectKey, FileName: row.FileName, Size: row.Size, MimeType: row.MimeType, CreatedAt: row.CreatedAt.UTC(),
+	}
+}
+
+// InsertAttachment records an uploaded file.
+func (r *Repo) InsertAttachment(ctx context.Context, a domain.Attachment) (domain.Attachment, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	aid, err := id(a.ID)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	wid, err := id(a.WorkspaceID)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	uid, err := id(a.UploaderID)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	row, err := q.InsertTaskAttachment(ctx, gen.InsertTaskAttachmentParams{
+		ID: aid, WorkspaceID: wid, UploaderID: uid, ObjectKey: a.ObjectKey, FileName: a.FileName,
+		Size: a.Size, MimeType: a.MimeType, CreatedAt: a.CreatedAt,
+	})
+	return attachmentOf(row), wrap(err, "attachment")
+}
+
+// Attachment returns one file of the workspace.
+func (r *Repo) Attachment(ctx context.Context, workspaceID, attachmentID string) (domain.Attachment, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	aid, err := id(attachmentID)
+	if err != nil {
+		return domain.Attachment{}, err
+	}
+	row, err := q.GetTaskAttachment(ctx, gen.GetTaskAttachmentParams{ID: aid, WorkspaceID: wid})
+	return attachmentOf(row), wrap(err, "attachment")
+}
+
+// AttachmentsByIDs returns the files of the workspace among ids.
+func (r *Repo) AttachmentsByIDs(ctx context.Context, workspaceID string, ids []string) ([]domain.Attachment, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	parsed := make([]uuid.UUID, 0, len(ids))
+	for _, raw := range ids {
+		aid, err := id(raw)
+		if err != nil {
+			return nil, err
+		}
+		parsed = append(parsed, aid)
+	}
+	rows, err := q.ListTaskAttachmentsByIDs(ctx, gen.ListTaskAttachmentsByIDsParams{WorkspaceID: wid, Ids: parsed})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Attachment, len(rows))
+	for i, row := range rows {
+		out[i] = attachmentOf(row)
+	}
+	return out, nil
+}
+
+// AttachmentsOf returns a task's files.
+func (r *Repo) AttachmentsOf(ctx context.Context, taskID string) ([]domain.Attachment, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	tid, err := id(taskID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListTaskAttachments(ctx, &tid)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Attachment, len(rows))
+	for i, row := range rows {
+		out[i] = attachmentOf(row)
+	}
+	return out, nil
+}
+
+// ReplaceTaskAttachments makes ids the task's exact set of files.
+func (r *Repo) ReplaceTaskAttachments(ctx context.Context, workspaceID, taskID string, ids []string) error {
+	q, err := r.q(ctx)
+	if err != nil {
+		return err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return err
+	}
+	tid, err := id(taskID)
+	if err != nil {
+		return err
+	}
+	if err := q.ClearTaskAttachments(ctx, &tid); err != nil {
+		return err
+	}
+	for _, raw := range ids {
+		aid, err := id(raw)
+		if err != nil {
+			return err
+		}
+		if err := q.SetTaskAttachment(ctx, gen.SetTaskAttachmentParams{TaskID: &tid, ID: aid, WorkspaceID: wid}); err != nil {
+			return err
+		}
+	}
+	return nil
 }

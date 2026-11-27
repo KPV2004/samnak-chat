@@ -13,7 +13,7 @@ import (
 // task.status_changed and task.updated for what changed, in the same
 // transaction as the write (TASK-08). An edit that changes nothing writes and
 // publishes nothing.
-func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch domain.Patch) (domain.Task, error) {
+func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch domain.Patch, attachmentIDs ...[]string) (domain.Task, error) {
 	if patch.AssigneeSet && patch.AssigneeID != "" && !validID(patch.AssigneeID) {
 		return domain.Task{}, invalid("assignee_id is not a valid ID")
 	}
@@ -40,12 +40,34 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		if err != nil {
 			return err
 		}
-		if !out.Any() {
+		// Attachment edits are independent of patch.Any(): a request may set
+		// only attachment_ids.
+		var setIDs []string
+		hasAttachments := len(attachmentIDs) > 0 && attachmentIDs[0] != nil
+		if hasAttachments {
+			setIDs = attachmentIDs[0]
+			if _, err := s.checkAttachments(ctx, p, t, setIDs); err != nil {
+				return err
+			}
+		}
+		if !out.Any() && !hasAttachments {
 			stored = t
 			return nil
 		}
-		if stored, err = s.d.Repo.Update(ctx, t); err != nil {
-			return err
+		if out.Any() {
+			if stored, err = s.d.Repo.Update(ctx, t); err != nil {
+				return err
+			}
+		} else {
+			stored = t
+		}
+		if hasAttachments {
+			if err := s.d.Repo.ReplaceTaskAttachments(ctx, p.WorkspaceID, t.ID, setIDs); err != nil {
+				return err
+			}
+		}
+		if !out.Any() {
+			return nil
 		}
 		return s.publishEdit(ctx, p, stored, out)
 	})

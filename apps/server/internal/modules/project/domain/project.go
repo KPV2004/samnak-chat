@@ -46,6 +46,9 @@ type Project struct {
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 	ArchivedAt  *time.Time
+	// TaskCount is filled by the use case from the task module; it is zero
+	// unless the caller asked for counts.
+	TaskCount int
 }
 
 // Column is one column of a board. Position is 0-based and contiguous.

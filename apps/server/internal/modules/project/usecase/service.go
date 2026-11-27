@@ -22,6 +22,8 @@ type Deps struct {
 	Cards Cards
 	// Members answers which boards a user works on; it filters what a guest sees.
 	Members app.ProjectMembership
+	// Counter counts the cards a user may see; nil counts nothing.
+	Counter app.ProjectTaskCounter
 }
 
 // Service holds the project board flows. Every method takes the Principal and
@@ -110,4 +112,24 @@ func (s *Service) readable(ctx context.Context, p app.Principal, id string) (dom
 		return domain.Project{}, notFound("project", id)
 	}
 	return proj, nil
+}
+
+// withCounts fills TaskCount for the projects from the task module, which
+// counts only cards in channels the user can read.
+func (s *Service) withCounts(ctx context.Context, p app.Principal, items []domain.Project) ([]domain.Project, error) {
+	if s.d.Counter == nil || len(items) == 0 {
+		return items, nil
+	}
+	ids := make([]string, len(items))
+	for i, item := range items {
+		ids[i] = item.ID
+	}
+	counts, err := s.d.Counter.CountProjectTasks(ctx, p.WorkspaceID, p.UserID, ids)
+	if err != nil {
+		return nil, err
+	}
+	for i := range items {
+		items[i].TaskCount = counts[items[i].ID]
+	}
+	return items, nil
 }

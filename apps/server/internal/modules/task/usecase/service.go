@@ -33,6 +33,7 @@ type Deps struct {
 	Members   Members
 	Directory Directory
 	Cards     Cards
+	Storage   app.ObjectStorage
 	Events    Events
 	Log       *slog.Logger
 	// Now is injected so tests control time.

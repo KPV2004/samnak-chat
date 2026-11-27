@@ -92,3 +92,10 @@ type ProjectCards interface {
 type ProjectMembership interface {
 	ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
 }
+
+// ProjectTaskCounter counts the cards of boards that a viewer may see. The
+// task module provides it so the count never leaks work in unreadable
+// channels.
+type ProjectTaskCounter interface {
+	CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error)
+}

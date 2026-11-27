@@ -45,13 +45,16 @@ var (
 // fakeRepo keeps tasks in memory with the visible rules of the Postgres
 // repository: workspace scoping, newest-first pages by ID and ErrNotFound.
 type fakeRepo struct {
-	mu    sync.Mutex
-	tasks map[string]domain.Task
+	mu          sync.Mutex
+	tasks       map[string]domain.Task
+	attachments map[string]domain.Attachment
 	// insertErr and updateErr make the next write fail.
 	insertErr, updateErr error
 }
 
-func newFakeRepo() *fakeRepo { return &fakeRepo{tasks: map[string]domain.Task{}} }
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{tasks: map[string]domain.Task{}, attachments: map[string]domain.Attachment{}}
+}
 
 func (r *fakeRepo) put(t domain.Task) {
 	r.mu.Lock()
@@ -459,4 +462,71 @@ func (r *fakeRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID 
 		}
 	}
 	return out, nil
+}
+
+func (r *fakeRepo) ListProjectCardRefs(_ context.Context, workspaceID string, projectIDs []string) ([]usecase.ProjectCardRef, error) {
+	want := map[string]bool{}
+	for _, id := range projectIDs {
+		want[id] = true
+	}
+	var out []usecase.ProjectCardRef
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && want[t.ProjectID] {
+			out = append(out, usecase.ProjectCardRef{ProjectID: t.ProjectID, ChannelID: t.ChannelID})
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) InsertAttachment(_ context.Context, a domain.Attachment) (domain.Attachment, error) {
+	r.attachments[a.ID] = a
+	return a, nil
+}
+
+func (r *fakeRepo) Attachment(_ context.Context, workspaceID, attachmentID string) (domain.Attachment, error) {
+	a, ok := r.attachments[attachmentID]
+	if !ok || a.WorkspaceID != workspaceID {
+		return domain.Attachment{}, fmt.Errorf("attachment: %w", app.ErrNotFound)
+	}
+	return a, nil
+}
+
+func (r *fakeRepo) AttachmentsByIDs(_ context.Context, workspaceID string, ids []string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) AttachmentsOf(_ context.Context, taskID string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, a := range r.attachments {
+		if a.TaskID == taskID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) ReplaceTaskAttachments(_ context.Context, workspaceID, taskID string, ids []string) error {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for id, a := range r.attachments {
+		if a.TaskID == taskID {
+			a.TaskID = ""
+			r.attachments[id] = a
+		}
+	}
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			a.TaskID = taskID
+			r.attachments[id] = a
+		}
+	}
+	return nil
 }

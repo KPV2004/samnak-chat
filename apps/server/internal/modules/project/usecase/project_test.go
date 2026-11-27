@@ -286,7 +286,7 @@ func TestGuestSeesOnlyBoardsWithOwnWork(t *testing.T) {
 		Now: func() time.Time { return time.Unix(0, 0).UTC() },
 	})
 	g := app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
-	items, err := uc.List(context.Background(), g, "", "")
+	items, err := uc.List(context.Background(), g, "", "", false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -324,7 +324,7 @@ func TestArchiveRestoreLifecycle(t *testing.T) {
 	if _, err := uc.Patch(ctx, member(), p.ID, usecase.PatchProjectInput{}); !errors.Is(err, app.ErrConflict) {
 		t.Fatalf("patch archived err = %v, want conflict", err)
 	}
-	items, err := uc.List(ctx, member(), "", "archived")
+	items, err := uc.List(ctx, member(), "", "archived", false)
 	if err != nil || len(items) != 1 {
 		t.Fatalf("archived list = %v, %v", items, err)
 	}
@@ -334,7 +334,7 @@ func TestArchiveRestoreLifecycle(t *testing.T) {
 	if err := uc.Restore(ctx, member(), p.ID); err != nil {
 		t.Fatalf("second restore should be idempotent: %v", err)
 	}
-	if items, _ = uc.List(ctx, member(), "", "active"); len(items) != 1 {
+	if items, _ = uc.List(ctx, member(), "", "active", false); len(items) != 1 {
 		t.Fatalf("active list = %v", items)
 	}
 }
