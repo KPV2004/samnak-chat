@@ -988,6 +988,40 @@ export interface paths {
         patch: operations["project-update-column"];
         trace?: never;
     };
+    "/project/projects/{id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Restore an archived board: owner, admin or creator */
+        post: operations["project-restore"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/task/attachments/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a download URL for a task file */
+        get: operations["task-get-attachment"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/task/items": {
         parameters: {
             query?: never;
@@ -1035,6 +1069,23 @@ export interface paths {
         put?: never;
         /** Move a card between board columns or reorder it */
         post: operations["task-move-card"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/task/uploads": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Presign the upload of a file of at most 50 MB */
+        post: operations["task-request-upload"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1533,6 +1584,8 @@ export interface components {
         CreateTaskRequest: {
             /** @description An active member who can read the channel */
             assignee_id?: string;
+            /** @description Uploaded files of the caller to attach; at most 10 */
+            attachment_ids?: string[] | null;
             /** @description The channel the task belongs to; the caller must be able to read it */
             channel_id: string;
             description?: string;
@@ -1729,6 +1782,8 @@ export interface components {
             number: number;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "urgent";
+            /** @description The board the ticket is linked to */
+            project_id: string | null;
             queue_id: string;
             requester_id: string;
             /** Format: date-time */
@@ -1758,6 +1813,8 @@ export interface components {
              * @enum {string}
              */
             priority?: "low" | "normal" | "high" | "urgent";
+            /** @description A board to link; agents of the queue and admins only */
+            project_id?: string;
             /** @description A chat message you can read; needs chat */
             source_message_id?: string;
             /** @description 1 to 200 characters */
@@ -1786,6 +1843,8 @@ export interface components {
             number: number;
             /** @enum {string} */
             priority: "low" | "normal" | "high" | "urgent";
+            /** @description The board the ticket is linked to */
+            project_id: string | null;
             queue_id: string;
             requester_id: string;
             /** Format: date-time */
@@ -1804,6 +1863,8 @@ export interface components {
             category_id?: string;
             /** @enum {string} */
             priority?: "low" | "normal" | "high" | "urgent";
+            /** @description A board; null clears the link */
+            project_id?: string | null;
         };
         HelpdeskTicketListOutputBody: {
             items: components["schemas"]["HelpdeskTicket"][];
@@ -2051,6 +2112,16 @@ export interface components {
             id: string;
             name: string;
             status: string;
+            /**
+             * Format: int64
+             * @description Cards the caller can read on this board; always set on a board, 0 in a list unless with_counts is true
+             */
+            task_count: number;
+            /**
+             * Format: int64
+             * @description Tickets of this board the caller may see; filled like task_count
+             */
+            ticket_count: number;
             /** Format: date-time */
             updated_at: string;
             workspace_id: string;
@@ -2120,6 +2191,8 @@ export interface components {
         };
         Task: {
             assignee_id: string | null;
+            /** @description Files of the task; present on a task, not in a list */
+            attachments?: components["schemas"]["TaskFile"][] | null;
             channel_id: string;
             /** Format: date-time */
             created_at: string;
@@ -2149,10 +2222,39 @@ export interface components {
             /** Format: date-time */
             updated_at: string;
         };
+        "Task-get-attachmentResponse": {
+            /** Format: date-time */
+            expires_at: string;
+            url: string;
+        };
+        "Task-request-uploadResponse": {
+            /** @description Pass it in attachment_ids when creating or editing the task */
+            attachment_id: string;
+            /** @description Upload with PUT before attaching; expires after 15 minutes */
+            upload: components["schemas"]["TaskUpload"];
+        };
+        TaskFile: {
+            file_name: string;
+            id: string;
+            mime_type: string;
+            /** Format: int64 */
+            size: number;
+        };
         TaskPage: {
             items: components["schemas"]["Task"][];
             /** @description Pass it as cursor for the next page; null on the last page */
             next_cursor: string | null;
+        };
+        TaskUpload: {
+            /** Format: date-time */
+            expires_at: string;
+            /** @description Send exactly these headers */
+            headers: {
+                [key: string]: string;
+            };
+            method: string;
+            /** @description Presigned URL; send the file bytes to it */
+            url: string;
         };
         TokenPairBody: {
             /** @description JWT, send as Authorization: Bearer */
@@ -2221,6 +2323,8 @@ export interface components {
         UpdateTaskRequest: {
             /** @description An active member who can read the channel; null clears it */
             assignee_id?: string | null;
+            /** @description Replace the task's files with these; omit to keep them, [] to remove all */
+            attachment_ids?: string[];
             description?: string;
             /**
              * Format: date-time
@@ -2247,6 +2351,16 @@ export interface components {
             channel_id: string;
             file_name: string;
             /** @example image/png */
+            mime_type: string;
+            /**
+             * Format: int64
+             * @description Bytes, at most 50 MB
+             */
+            size: number;
+        };
+        UploadInputBody1: {
+            file_name: string;
+            /** @example application/pdf */
             mime_type: string;
             /**
              * Format: int64
@@ -4114,6 +4228,8 @@ export interface operations {
                 assignee?: string;
                 /** @description me: the tickets I opened */
                 requester?: "me";
+                /** @description Only tickets linked to this board */
+                project_id?: string;
                 /** @description next_cursor of the previous page */
                 cursor?: string;
                 /** @description Page size */
@@ -4599,6 +4715,10 @@ export interface operations {
             query?: {
                 /** @description Filter by status */
                 status?: "active" | "in_progress" | "completed";
+                /** @description active (the default) hides archived boards; all shows both */
+                archived?: "active" | "archived" | "all";
+                /** @description Count the cards the caller can read on each board */
+                with_counts?: boolean;
             };
             header?: never;
             path?: never;
@@ -4895,6 +5015,66 @@ export interface operations {
             };
         };
     };
+    "project-restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-get-attachment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task-get-attachmentResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "task-list-items": {
         parameters: {
             query?: {
@@ -4911,7 +5091,7 @@ export interface operations {
                 project_column_id?: string;
                 /** @description overdue: past due and not done. today: due this UTC day. week: due from the start of this UTC day for seven days */
                 due?: "overdue" | "today" | "week";
-                /** @description next_cursor of the previous page */
+                /** @description next_cursor of the previous page; opaque on a board */
                 cursor?: string;
                 /** @description Page size */
                 limit?: number;
@@ -5063,6 +5243,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "task-request-upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UploadInputBody1"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task-request-uploadResponse"];
                 };
             };
             /** @description Error */

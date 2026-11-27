@@ -13,6 +13,17 @@ export type TaskPage = Schemas["TaskPage"];
 export type CreateTaskInput = Schemas["CreateTaskRequest"];
 export type UpdateTaskInput = Schemas["UpdateTaskRequest"];
 export type MoveTaskInput = Schemas["MoveInputBody"];
+export type TaskFile = Schemas["TaskFile"];
+export type TaskUpload = Schemas["TaskUpload"];
+export type TaskUploadInput = Schemas["UploadInputBody1"];
+export interface TaskUploadTicket {
+  attachment_id: string;
+  upload: TaskUpload;
+}
+export interface TaskAttachmentUrl {
+  url: string;
+  expires_at: string;
+}
 
 type Query = NonNullable<paths["/task/items"]["get"]["parameters"]["query"]>;
 export type TaskDue = NonNullable<Query["due"]>;
@@ -43,6 +54,10 @@ export interface TaskApi {
   updateTask(id: string, patch: UpdateTaskInput): Promise<Task>;
   /** Moves a card to a column at a 0-based position; past the end appends. */
   moveTask(id: string, input: MoveTaskInput): Promise<Task>;
+  /** Presigns one upload; then PUT the file bytes to `upload.url`, then pass its id in attachment_ids. */
+  requestUpload(input: TaskUploadInput): Promise<TaskUploadTicket>;
+  /** A short-lived download URL; only for a task file the caller may read, or their unused upload. */
+  getAttachmentUrl(id: string): Promise<TaskAttachmentUrl>;
 }
 
 const base = "/api/v1/task";
@@ -75,5 +90,7 @@ export function createTaskApi(client: ApiClient): TaskApi {
       client.request(`${base}/items/${enc(id)}`, { method: "PATCH", headers: json, body: JSON.stringify(patch) }),
     moveTask: (id, input) =>
       client.request(`${base}/items/${enc(id)}/move`, { method: "POST", headers: json, body: JSON.stringify(input) }),
+    requestUpload: (input) => client.request(`${base}/uploads`, { method: "POST", headers: json, body: JSON.stringify(input) }),
+    getAttachmentUrl: (id) => client.request(`${base}/attachments/${enc(id)}`),
   };
 }

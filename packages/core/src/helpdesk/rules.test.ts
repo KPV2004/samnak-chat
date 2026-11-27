@@ -19,6 +19,7 @@ function ticket(patch: Partial<Ticket> = {}): Ticket {
     priority: "normal",
     source_channel_id: null,
     source_message_id: null,
+    project_id: null,
     message_id: null,
     resolved_at: null,
     closed_at: null,
