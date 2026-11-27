@@ -81,10 +81,12 @@ type Ticket struct {
 	// in the agents' channel. Both are set once the cards are posted.
 	MessageID      string
 	QueueMessageID string
-	ResolvedAt     *time.Time
-	ClosedAt       *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// ProjectID is the board the ticket is linked to, if any (P5).
+	ProjectID  string
+	ResolvedAt *time.Time
+	ClosedAt   *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // TicketKey is the human key of a ticket: the prefix and the number padded to

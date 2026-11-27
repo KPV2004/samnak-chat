@@ -621,6 +621,18 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 	return items, nil
 }
 
+const nextCardPosition = `-- name: NextCardPosition :one
+SELECT COALESCE(MAX(project_position) + 1, 0)::integer AS position
+FROM task_items WHERE project_column_id = $1
+`
+
+func (q *Queries) NextCardPosition(ctx context.Context, columnID *uuid.UUID) (int32, error) {
+	row := q.db.QueryRow(ctx, nextCardPosition, columnID)
+	var position int32
+	err := row.Scan(&position)
+	return position, err
+}
+
 const setTaskAttachment = `-- name: SetTaskAttachment :exec
 UPDATE task_attachments SET task_id = $1 WHERE id = $2 AND workspace_id = $3
   AND (task_id IS NULL OR task_id = $1)

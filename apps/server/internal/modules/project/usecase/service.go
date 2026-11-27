@@ -24,6 +24,8 @@ type Deps struct {
 	Members app.ProjectMembership
 	// Counter counts the cards a user may see; nil counts nothing.
 	Counter app.ProjectTaskCounter
+	// Tickets counts the tickets a user may see; nil counts nothing.
+	Tickets app.ProjectTicketCounter
 }
 
 // Service holds the project board flows. Every method takes the Principal and
@@ -128,8 +130,15 @@ func (s *Service) withCounts(ctx context.Context, p app.Principal, items []domai
 	if err != nil {
 		return nil, err
 	}
+	tickets := map[string]int{}
+	if s.d.Tickets != nil {
+		if tickets, err = s.d.Tickets.CountProjectTickets(ctx, p.WorkspaceID, p.UserID, p.Role == app.RoleOwner || p.Role == app.RoleAdmin, ids); err != nil {
+			return nil, err
+		}
+	}
 	for i := range items {
 		items[i].TaskCount = counts[items[i].ID]
+		items[i].TicketCount = tickets[items[i].ID]
 	}
 	return items, nil
 }

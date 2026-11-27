@@ -49,6 +49,8 @@ type Project struct {
 	// TaskCount is filled by the use case from the task module; it is zero
 	// unless the caller asked for counts.
 	TaskCount int
+	// TicketCount is filled by the use case from the helpdesk module.
+	TicketCount int
 }
 
 // Column is one column of a board. Position is 0-based and contiguous.

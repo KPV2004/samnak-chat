@@ -61,6 +61,8 @@ type Repository interface {
 	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
 	// UpdateCard writes only the card placement of a task.
 	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error
+	// NextCardPosition returns the position that appends a card to a column.
+	NextCardPosition(ctx context.Context, columnID string) (int, error)
 	// InsertAttachment records an uploaded file.
 	InsertAttachment(ctx context.Context, a domain.Attachment) (domain.Attachment, error)
 	// Attachment returns one file of the workspace.

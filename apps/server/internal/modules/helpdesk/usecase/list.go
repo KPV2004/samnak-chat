@@ -83,6 +83,7 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (Detail, 
 // comma-separated list. Assignee is "me", "none" or a user ID; Requester is
 // "me". Cursor is the next_cursor of the previous page.
 type ListQuery struct {
+	ProjectID string
 	QueueID   string
 	Status    string
 	Assignee  string
@@ -100,7 +101,7 @@ type Page struct {
 
 // List returns one page of the tickets the caller may see.
 func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page, error) {
-	f := TicketFilter{WorkspaceID: p.WorkspaceID, UserID: p.UserID, Admin: s.isAdmin(p)}
+	f := TicketFilter{WorkspaceID: p.WorkspaceID, UserID: p.UserID, Admin: s.isAdmin(p), ProjectID: q.ProjectID}
 	if q.QueueID != "" {
 		if !validID(q.QueueID) {
 			return Page{}, invalid("queue_id is not a valid ID")
@@ -161,4 +162,19 @@ func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page,
 		page.NextCursor = rows[limit-1].ID
 	}
 	return page, nil
+}
+
+// CountProjectTickets counts the tickets of each board that the caller may
+// see, with the same visibility as the ticket list.
+func (s *Service) CountProjectTickets(ctx context.Context, p app.Principal, projectIDs []string) (map[string]int, error) {
+	return s.CountProjectTicketsFor(ctx, p.WorkspaceID, p.UserID, s.isAdmin(p), projectIDs)
+}
+
+// CountProjectTicketsFor is CountProjectTickets for a caller given by ID, for
+// the project module's port.
+func (s *Service) CountProjectTicketsFor(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error) {
+	if len(projectIDs) == 0 {
+		return map[string]int{}, nil
+	}
+	return s.d.Repo.CountProjectTickets(ctx, workspaceID, userID, admin, projectIDs)
 }

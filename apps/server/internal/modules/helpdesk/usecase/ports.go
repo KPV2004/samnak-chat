@@ -59,6 +59,8 @@ type Repository interface {
 	// ListTickets returns up to f.Limit tickets the filter selects, newest
 	// first (by ID, which is a UUIDv7). BeforeID pages back from that ticket.
 	ListTickets(ctx context.Context, f TicketFilter) ([]domain.Ticket, error)
+	// CountProjectTickets counts visible tickets per board.
+	CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error)
 	// IsAgent reports whether userID is an agent of the queue.
 	IsAgent(ctx context.Context, workspaceID, queueID, userID string) (bool, error)
 	// History returns a ticket's lines, oldest first.
@@ -103,6 +105,7 @@ type TicketFilter struct {
 	AssigneeID  string
 	NoAssignee  bool
 	RequesterID string
+	ProjectID   string
 	BeforeID    string
 	Limit       int
 }
@@ -134,4 +137,10 @@ type Cards interface {
 // Names looks up display names. Unknown IDs are left out of the map.
 type Names interface {
 	Names(ctx context.Context, ids []string) map[string]string
+}
+
+// Projects answers whether a board exists in the workspace, from the project
+// module. A missing one is an error wrapping app.ErrNotFound.
+type Projects interface {
+	Exists(ctx context.Context, workspaceID, projectID string) error
 }

@@ -107,3 +107,7 @@ UPDATE task_attachments SET task_id = NULL WHERE task_id = @task_id;
 -- name: SetTaskAttachment :exec
 UPDATE task_attachments SET task_id = @task_id WHERE id = @id AND workspace_id = @workspace_id
   AND (task_id IS NULL OR task_id = @task_id);
+
+-- name: NextCardPosition :one
+SELECT COALESCE(MAX(project_position) + 1, 0)::integer AS position
+FROM task_items WHERE project_column_id = @column_id;

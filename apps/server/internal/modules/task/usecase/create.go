@@ -59,6 +59,13 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 		if err := s.checkBoard(ctx, p.WorkspaceID, task, domain.Patch{ColumnSet: true, ColumnID: task.ProjectColumnID}); err != nil {
 			return domain.Task{}, err
 		}
+		if task.ProjectColumnID != "" && task.ProjectPosition == nil {
+			pos, err := s.d.Repo.NextCardPosition(ctx, task.ProjectColumnID)
+			if err != nil {
+				return domain.Task{}, err
+			}
+			task.ProjectPosition = &pos
+		}
 	}
 	if task.AssigneeID != "" {
 		if err := s.checkAssignee(ctx, p.WorkspaceID, task.ChannelID, task.AssigneeID); err != nil {

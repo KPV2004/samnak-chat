@@ -34,7 +34,10 @@ type Deps struct {
 	// Storage presigns uploads and downloads of files (HD-03). Nil in tests
 	// that do not look at files.
 	Storage app.ObjectStorage
-	Log     *slog.Logger
+	// Projects checks that a board exists in the workspace (P5). Nil refuses
+	// every link, so a ticket cannot point at a board the server cannot check.
+	Projects Projects
+	Log      *slog.Logger
 	// Now is injected so tests control time.
 	Now func() time.Time
 }

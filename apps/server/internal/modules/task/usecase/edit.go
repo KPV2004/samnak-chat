@@ -29,6 +29,14 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		if err := s.checkBoard(ctx, p.WorkspaceID, t, patch); err != nil {
 			return err
 		}
+		// A card that moves to a column without a position goes to the end.
+		if patch.ColumnSet && !patch.PositionSet && patch.ColumnID != "" && patch.ColumnID != t.ProjectColumnID {
+			pos, err := s.d.Repo.NextCardPosition(ctx, patch.ColumnID)
+			if err != nil {
+				return err
+			}
+			patch.PositionSet, patch.Position = true, &pos
+		}
 		// A new assignee must be a member who can read the channel; an
 		// assignee nobody changed is left alone even if they have left since.
 		if patch.AssigneeSet && patch.AssigneeID != "" && patch.AssigneeID != t.AssigneeID {

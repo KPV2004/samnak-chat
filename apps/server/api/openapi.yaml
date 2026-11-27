@@ -1193,6 +1193,11 @@ components:
             - high
             - urgent
           type: string
+        project_id:
+          description: The board the ticket is linked to
+          type:
+            - string
+            - "null"
         queue_id:
           type: string
         requester_id:
@@ -1237,6 +1242,7 @@ components:
         - assignee_id
         - status
         - priority
+        - project_id
         - source_channel_id
         - source_message_id
         - message_id
@@ -1282,6 +1288,10 @@ components:
             - normal
             - high
             - urgent
+          type: string
+        project_id:
+          description: A board to link; agents of the queue and admins only
+          maxLength: 36
           type: string
         source_message_id:
           description: A chat message you can read; needs chat
@@ -1349,6 +1359,11 @@ components:
             - high
             - urgent
           type: string
+        project_id:
+          description: The board the ticket is linked to
+          type:
+            - string
+            - "null"
         queue_id:
           type: string
         requester_id:
@@ -1396,6 +1411,7 @@ components:
         - assignee_id
         - status
         - priority
+        - project_id
         - source_channel_id
         - source_message_id
         - message_id
@@ -1418,6 +1434,12 @@ components:
             - high
             - urgent
           type: string
+        project_id:
+          description: A board; null clears the link
+          maxLength: 36
+          type:
+            - string
+            - "null"
       type: object
     HelpdeskTicketListOutputBody:
       additionalProperties: false
@@ -2053,6 +2075,10 @@ components:
           description: Cards the caller can read on this board; always set on a board, 0 in a list unless with_counts is true
           format: int64
           type: integer
+        ticket_count:
+          description: Tickets of this board the caller may see; filled like task_count
+          format: int64
+          type: integer
         updated_at:
           format: date-time
           type: string
@@ -2070,6 +2096,7 @@ components:
         - updated_at
         - archived_at
         - task_count
+        - ticket_count
       type: object
     Project-delete-columnResponse:
       additionalProperties: false
@@ -4301,6 +4328,14 @@ paths:
             description: "me: the tickets I opened"
             enum:
               - me
+            type: string
+        - description: Only tickets linked to this board
+          explode: false
+          in: query
+          name: project_id
+          schema:
+            description: Only tickets linked to this board
+            maxLength: 36
             type: string
         - description: next_cursor of the previous page
           explode: false

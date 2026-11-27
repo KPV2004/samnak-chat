@@ -99,3 +99,9 @@ type ProjectMembership interface {
 type ProjectTaskCounter interface {
 	CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error)
 }
+
+// ProjectTicketCounter counts the tickets of boards that a viewer may see. The
+// helpdesk module provides it.
+type ProjectTicketCounter interface {
+	CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error)
+}

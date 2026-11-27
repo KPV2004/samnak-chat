@@ -550,3 +550,17 @@ func (r *Repo) ReplaceTaskAttachments(ctx context.Context, workspaceID, taskID s
 	}
 	return nil
 }
+
+// NextCardPosition returns the position that appends a card to a column.
+func (r *Repo) NextCardPosition(ctx context.Context, columnID string) (int, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return 0, err
+	}
+	cid, err := id(columnID)
+	if err != nil {
+		return 0, err
+	}
+	n, err := q.NextCardPosition(ctx, &cid)
+	return int(n), err
+}

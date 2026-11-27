@@ -72,6 +72,7 @@ type HelpdeskTicket struct {
 	AssigneeID      *string    `json:"assignee_id" doc:"null until an agent claims or is assigned the ticket"`
 	Status          string     `json:"status" enum:"new,open,in_progress,waiting,resolved,closed"`
 	Priority        string     `json:"priority" enum:"low,normal,high,urgent"`
+	ProjectID       *string    `json:"project_id" doc:"The board the ticket is linked to"`
 	SourceChannelID *string    `json:"source_channel_id" doc:"The channel of the message the ticket was made from"`
 	SourceMessageID *string    `json:"source_message_id"`
 	MessageID       *string    `json:"message_id" doc:"The card in the requester's channel; null until it is posted"`
@@ -92,6 +93,7 @@ func ToTicket(t domain.Ticket) HelpdeskTicket {
 	out.SourceChannelID = optString(t.SourceChannelID)
 	out.SourceMessageID = optString(t.SourceMessageID)
 	out.MessageID = optString(t.MessageID)
+	out.ProjectID = optString(t.ProjectID)
 	return out
 }
 

@@ -530,3 +530,13 @@ func (r *fakeRepo) ReplaceTaskAttachments(_ context.Context, workspaceID, taskID
 	}
 	return nil
 }
+
+func (r *fakeRepo) NextCardPosition(_ context.Context, columnID string) (int, error) {
+	next := 0
+	for _, t := range r.tasks {
+		if t.ProjectColumnID == columnID && t.ProjectPosition != nil && *t.ProjectPosition >= next {
+			next = *t.ProjectPosition + 1
+		}
+	}
+	return next, nil
+}

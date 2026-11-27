@@ -267,6 +267,7 @@ type helpdeskTicketCreateInput struct {
 		Priority        string   `json:"priority,omitempty" enum:"low,normal,high,urgent" doc:"Defaults to normal"`
 		SourceMessageID string   `json:"source_message_id,omitempty" maxLength:"36" doc:"A chat message you can read; needs chat"`
 		AttachmentIDs   []string `json:"attachment_ids,omitempty" maxItems:"10" maxLength:"36" doc:"Files from POST /helpdesk/uploads that you uploaded; each can be used once"`
+		ProjectID       string   `json:"project_id,omitempty" maxLength:"36" doc:"A board to link; agents of the queue and admins only"`
 	}
 }
 
@@ -282,7 +283,7 @@ func (h *Handler) createTicket(ctx context.Context, in *helpdeskTicketCreateInpu
 	t, err := h.uc.Create(ctx, p, usecase.CreateInput{
 		CategoryID: in.Body.CategoryID, Title: in.Body.Title, Description: in.Body.Description,
 		Priority: domain.Priority(in.Body.Priority), SourceMessageID: in.Body.SourceMessageID,
-		AttachmentIDs: in.Body.AttachmentIDs,
+		AttachmentIDs: in.Body.AttachmentIDs, ProjectID: in.Body.ProjectID,
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -295,6 +296,7 @@ type helpdeskTicketListInput struct {
 	Status    string `query:"status" maxLength:"44" doc:"Comma-separated: new, open, in_progress, waiting, resolved, closed"`
 	Assignee  string `query:"assignee" maxLength:"36" doc:"me, none, or a user ID"`
 	Requester string `query:"requester" enum:"me" doc:"me: the tickets I opened"`
+	ProjectID string `query:"project_id" maxLength:"36" doc:"Only tickets linked to this board"`
 	Cursor    string `query:"cursor" maxLength:"36" doc:"next_cursor of the previous page"`
 	Limit     int    `query:"limit" default:"20" minimum:"1" maximum:"100" doc:"Page size"`
 }
@@ -312,7 +314,7 @@ func (h *Handler) listTickets(ctx context.Context, in *helpdeskTicketListInput) 
 		return nil, h.fail(ctx, err)
 	}
 	page, err := h.uc.List(ctx, p, usecase.ListQuery{
-		QueueID: in.QueueID, Status: in.Status, Assignee: in.Assignee, Requester: in.Requester, Cursor: in.Cursor, Limit: in.Limit,
+		QueueID: in.QueueID, Status: in.Status, Assignee: in.Assignee, Requester: in.Requester, ProjectID: in.ProjectID, Cursor: in.Cursor, Limit: in.Limit,
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -386,6 +388,8 @@ type helpdeskTicketEditInput struct {
 	Body struct {
 		Priority   *string `json:"priority,omitempty" enum:"low,normal,high,urgent"`
 		CategoryID *string `json:"category_id,omitempty" maxLength:"36" doc:"A category; a category in another queue moves the ticket and keeps its number"`
+		// ProjectID links or clears the board; null clears it (P5).
+		ProjectID nullable[string] `json:"project_id,omitempty" maxLength:"36" doc:"A board; null clears the link"`
 	}
 }
 
@@ -395,6 +399,12 @@ func (h *Handler) editTicket(ctx context.Context, in *helpdeskTicketEditInput) (
 		return nil, h.fail(ctx, err)
 	}
 	edit := usecase.EditInput{CategoryID: in.Body.CategoryID}
+	if in.Body.ProjectID.set {
+		edit.ProjectSet = true
+		if !in.Body.ProjectID.null {
+			edit.ProjectID = in.Body.ProjectID.value
+		}
+	}
 	if in.Body.Priority != nil {
 		pr := domain.Priority(*in.Body.Priority)
 		edit.Priority = &pr

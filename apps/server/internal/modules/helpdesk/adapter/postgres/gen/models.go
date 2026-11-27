@@ -91,4 +91,5 @@ type HelpdeskTicket struct {
 	ClosedAt        *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ProjectID       *uuid.UUID
 }
