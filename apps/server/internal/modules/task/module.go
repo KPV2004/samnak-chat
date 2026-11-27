@@ -51,6 +51,7 @@ func (*Module) Requires() []string { return nil }
 // column is deleted.
 func (m *Module) Provide(s *app.Services) {
 	app.Provide[app.ProjectCards](s, cardsPort{m: m})
+	app.Provide[app.ProjectMembership](s, membershipPort{m: m})
 }
 
 // cardsPort resolves the use case on every call: Provide runs before Init.
@@ -221,4 +222,11 @@ func (b boards) Project(ctx context.Context, workspaceID, projectID string) erro
 func (b boards) Column(ctx context.Context, workspaceID, projectID, columnID string) error {
 	_, err := b.l.Column(ctx, workspaceID, projectID, columnID)
 	return err
+}
+
+// membershipPort resolves the use case on every call: Provide runs before Init.
+type membershipPort struct{ m *Module }
+
+func (p membershipPort) ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return p.m.uc.ProjectIDsForUser(ctx, workspaceID, userID)
 }

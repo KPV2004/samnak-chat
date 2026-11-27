@@ -19,6 +19,8 @@ type CreateInput struct {
 	DueAt           *time.Time
 	Priority        domain.Priority
 	SourceMessageID string
+	ProjectID       string
+	ProjectColumnID string
 }
 
 // Create stores a task in a channel the caller can read and publishes
@@ -39,6 +41,9 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 		WorkspaceID: p.WorkspaceID, ChannelID: in.ChannelID, CreatorID: p.UserID, Title: in.Title, Description: in.Description,
 		AssigneeID: in.AssigneeID, DueAt: in.DueAt, Priority: in.Priority, SourceMessageID: in.SourceMessageID,
 	}, newID(), s.clock())
+	if err == nil {
+		task.ProjectID, task.ProjectColumnID = in.ProjectID, in.ProjectColumnID
+	}
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -48,6 +53,11 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	}
 	if !ok {
 		return domain.Task{}, fmt.Errorf("channel %q: %w", in.ChannelID, app.ErrNotFound)
+	}
+	if task.ProjectID != "" || task.ProjectColumnID != "" {
+		if err := s.checkBoard(ctx, p.WorkspaceID, task, domain.Patch{ColumnSet: true, ColumnID: task.ProjectColumnID}); err != nil {
+			return domain.Task{}, err
+		}
 	}
 	if task.AssigneeID != "" {
 		if err := s.checkAssignee(ctx, p.WorkspaceID, task.ChannelID, task.AssigneeID); err != nil {

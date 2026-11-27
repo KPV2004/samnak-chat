@@ -3,9 +3,11 @@ package httpadapter
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -123,6 +125,29 @@ func (h *Handler) fail(ctx context.Context, err error) error {
 	return huma.NewError(status, err.Error())
 }
 
+// nullable is a JSON field that can be absent (leave alone), null (clear) or
+// a value (set).
+type nullable[T any] struct {
+	set, null bool
+	value     T
+}
+
+func (n *nullable[T]) UnmarshalJSON(b []byte) error {
+	n.set = true
+	if string(b) == "null" {
+		n.null = true
+		return nil
+	}
+	return json.Unmarshal(b, &n.value)
+}
+
+// Schema describes the field as the value type or null.
+func (nullable[T]) Schema(r huma.Registry) *huma.Schema {
+	s := *r.Schema(reflect.TypeFor[T](), false, "")
+	s.Nullable = true
+	return &s
+}
+
 // CreateRequest is the body of POST /project/projects.
 type CreateRequest struct {
 	Name        string     `json:"name" minLength:"1" maxLength:"100"`
@@ -209,10 +234,10 @@ func (h *Handler) get(ctx context.Context, in *idInput) (*boardOutput, error) {
 
 // UpdateRequest is the body of PATCH /project/projects/{id}.
 type UpdateRequest struct {
-	Name        *string    `json:"name,omitempty" minLength:"1" maxLength:"100"`
-	Description *string    `json:"description,omitempty" maxLength:"4000"`
-	Status      *string    `json:"status,omitempty" enum:"active,in_progress,completed"`
-	DueAt       *time.Time `json:"due_at,omitempty"`
+	Name        *string             `json:"name,omitempty" minLength:"1" maxLength:"100"`
+	Description *string             `json:"description,omitempty" maxLength:"4000"`
+	Status      *string             `json:"status,omitempty" enum:"active,in_progress,completed"`
+	DueAt       nullable[time.Time] `json:"due_at,omitempty" doc:"null clears it"`
 }
 
 type projectOutput struct {
@@ -234,7 +259,7 @@ func (h *Handler) update(ctx context.Context, in *struct {
 		status = &v
 	}
 	proj, err := h.uc.Patch(ctx, p, in.ID, usecase.PatchProjectInput{
-		Name: b.Name, Description: b.Description, Status: status, DueAt: b.DueAt,
+		Name: b.Name, Description: b.Description, Status: status, DueAt: dueAt(b.DueAt), ClearDue: b.DueAt.set && b.DueAt.null,
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -253,8 +278,26 @@ func (h *Handler) archive(ctx context.Context, in *idInput) (*struct{}, error) {
 	return &struct{}{}, nil
 }
 
-type columnRequest struct {
-	Name string `json:"name" minLength:"1" maxLength:"60"`
+// addColumnRequest is the body of POST /project/projects/{id}/columns.
+type addColumnRequest struct {
+	Name      string           `json:"name" minLength:"1" maxLength:"60"`
+	StatusKey nullable[string] `json:"status_key,omitempty" enum:"todo,doing,done" doc:"Optional task status this column maps to"`
+}
+
+// updateColumnRequest is the body of PATCH .../columns/{columnID}: a field left
+// out stays as it is; status_key null clears it.
+type updateColumnRequest struct {
+	Name      *string          `json:"name,omitempty" minLength:"1" maxLength:"60"`
+	StatusKey nullable[string] `json:"status_key,omitempty" enum:"todo,doing,done" doc:"Optional task status this column maps to; null clears it"`
+}
+
+// dueAt returns the value of the nullable date when it is set and not null.
+func dueAt(n nullable[time.Time]) *time.Time {
+	if !n.set || n.null {
+		return nil
+	}
+	v := n.value
+	return &v
 }
 
 type columnOutput struct {
@@ -263,13 +306,13 @@ type columnOutput struct {
 
 func (h *Handler) addColumn(ctx context.Context, in *struct {
 	ID   string `path:"id" maxLength:"36"`
-	Body columnRequest
+	Body addColumnRequest
 }) (*columnOutput, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	c, err := h.uc.AddColumn(ctx, p, in.ID, in.Body.Name)
+	c, err := h.uc.AddColumn(ctx, p, in.ID, in.Body.Name, statusKey(in.Body.StatusKey))
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
@@ -279,13 +322,17 @@ func (h *Handler) addColumn(ctx context.Context, in *struct {
 func (h *Handler) renameColumn(ctx context.Context, in *struct {
 	ID       string `path:"id" maxLength:"36"`
 	ColumnID string `path:"columnID" maxLength:"36"`
-	Body     columnRequest
+	Body     updateColumnRequest
 }) (*columnOutput, error) {
 	p, err := principal(ctx)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	c, err := h.uc.RenameColumn(ctx, p, in.ID, in.ColumnID, in.Body.Name)
+	name := ""
+	if in.Body.Name != nil {
+		name = *in.Body.Name
+	}
+	c, err := h.uc.RenameColumn(ctx, p, in.ID, in.ColumnID, name, statusKeyPtr(in.Body.StatusKey))
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
@@ -355,4 +402,25 @@ func (h *Handler) deleteColumn(ctx context.Context, in *struct {
 		out.Body.Items[i] = toColumn(c)
 	}
 	return out, nil
+}
+
+// statusKey returns the value or empty when the field is absent.
+func statusKey(n nullable[string]) string {
+	if !n.set || n.null {
+		return ""
+	}
+	return n.value
+}
+
+// statusKeyPtr distinguishes absent (nil, keep) from null (clear).
+func statusKeyPtr(n nullable[string]) *string {
+	if !n.set {
+		return nil
+	}
+	if n.null {
+		v := ""
+		return &v
+	}
+	v := n.value
+	return &v
 }

@@ -17,6 +17,8 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (domain.T
 
 // ListQuery selects a page of tasks, newest first. Empty fields do not filter.
 type ListQuery struct {
+	ProjectID string
+	ColumnID  string
 	Assignee  string   // "me" or "any"; both are allowed, only "me" filters
 	Creator   string   // "me"
 	Statuses  []string // todo, doing, done
@@ -111,7 +113,7 @@ func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page,
 }
 
 func (s *Service) filter(p app.Principal, q ListQuery) (Filter, error) {
-	f := Filter{ChannelID: q.ChannelID}
+	f := Filter{ChannelID: q.ChannelID, ProjectID: q.ProjectID, ColumnID: q.ColumnID}
 	switch q.Assignee {
 	case "", "any":
 	case "me":
@@ -152,4 +154,10 @@ func (s *Service) filter(p app.Principal, q ListQuery) (Filter, error) {
 		return Filter{}, invalid("due must be overdue, today or week")
 	}
 	return f, nil
+}
+
+// ProjectIDsForUser returns the boards the user created or is assigned work
+// on, for the project module's guest visibility rule.
+func (s *Service) ProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return s.d.Repo.ListProjectIDsForUser(ctx, workspaceID, userID)
 }

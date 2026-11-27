@@ -123,9 +123,13 @@ func (c *fakeCards) MoveCards(_ context.Context, workspaceID, projectID, from, t
 	return nil
 }
 
+type passTx struct{}
+
+func (passTx) Do(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
+
 func newService() (*usecase.Service, *fakeRepo, *fakeCards) {
 	repo, cards := newRepo(), &fakeCards{}
-	return usecase.New(usecase.Deps{Repo: repo, Now: func() time.Time { return time.Unix(0, 0).UTC() }, Cards: cards}), repo, cards
+	return usecase.New(usecase.Deps{Tx: passTx{}, Repo: repo, Now: func() time.Time { return time.Unix(0, 0).UTC() }, Cards: cards}), repo, cards
 }
 
 const wsID = "01900000-0000-7000-8000-000000000001"
@@ -228,4 +232,56 @@ func TestLookupMissingAndArchivedAreNotFound(t *testing.T) {
 	if _, err := uc.LookupColumn(context.Background(), wsID, p.ID, cols[0].ID); err != nil {
 		t.Fatalf("column lookup: %v", err)
 	}
+}
+
+type fakeMembers struct{ ids []string }
+
+func (m fakeMembers) ProjectsForUser(context.Context, string, string) ([]string, error) {
+	return m.ids, nil
+}
+
+func TestAddColumnAfterDeleteHasFreePosition(t *testing.T) {
+	uc, _, _ := newService()
+	p, cols := create(t, uc)
+	if _, err := uc.DeleteColumn(context.Background(), member(), p.ID, cols[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	c, err := uc.AddColumn(context.Background(), member(), p.ID, "Review", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.Position != 2 {
+		t.Fatalf("position = %d, want 2 after the remaining columns were renumbered", c.Position)
+	}
+}
+
+func TestGuestSeesOnlyBoardsWithOwnWork(t *testing.T) {
+	repo, cards := newRepo(), &fakeCards{}
+	mine, _ := createFor(t, repo, "Board A")
+	createFor(t, repo, "Board B")
+	uc := usecase.New(usecase.Deps{
+		Tx: passTx{}, Repo: repo, Cards: cards, Members: fakeMembers{ids: []string{mine.ID}},
+		Now: func() time.Time { return time.Unix(0, 0).UTC() },
+	})
+	g := app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
+	items, err := uc.List(context.Background(), g, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 1 || items[0].ID != mine.ID {
+		t.Fatalf("guest list = %+v", items)
+	}
+	if _, _, err := uc.Get(context.Background(), g, "01a20000-0000-7000-8000-000000000099"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("other board err = %v, want not found", err)
+	}
+}
+
+func createFor(t *testing.T, repo *fakeRepo, name string) (domain.Project, []domain.Column) {
+	t.Helper()
+	uc := usecase.New(usecase.Deps{Tx: passTx{}, Repo: repo, Now: func() time.Time { return time.Unix(0, 0).UTC() }})
+	p, cols, err := uc.Create(context.Background(), member(), usecase.CreateProjectInput{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, cols
 }

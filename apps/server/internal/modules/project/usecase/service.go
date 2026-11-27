@@ -14,11 +14,14 @@ import (
 
 // Deps are the ports a Service needs. Events may be nil in tests.
 type Deps struct {
+	Tx    app.TxManager
 	Repo  Repository
 	Log   *slog.Logger
 	Now   func() time.Time
 	Roles Permissions
 	Cards Cards
+	// Members answers which boards a user works on; it filters what a guest sees.
+	Members app.ProjectMembership
 }
 
 // Service holds the project board flows. Every method takes the Principal and

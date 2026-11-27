@@ -28,6 +28,8 @@ WHERE workspace_id = @workspace_id
   AND (sqlc.narg('assignee_id')::uuid IS NULL OR assignee_id = sqlc.narg('assignee_id')::uuid)
   AND (sqlc.narg('creator_id')::uuid IS NULL OR creator_id = sqlc.narg('creator_id')::uuid)
   AND (sqlc.narg('channel_id')::uuid IS NULL OR channel_id = sqlc.narg('channel_id')::uuid)
+  AND (sqlc.narg('project_id')::uuid IS NULL OR project_id = sqlc.narg('project_id')::uuid)
+  AND (sqlc.narg('project_column_id')::uuid IS NULL OR project_column_id = sqlc.narg('project_column_id')::uuid)
   AND (cardinality(@statuses::text[]) = 0 OR status = ANY(@statuses::text[]))
   AND (sqlc.narg('due_from')::timestamptz IS NULL OR due_at >= sqlc.narg('due_from')::timestamptz)
   AND (sqlc.narg('due_before')::timestamptz IS NULL OR due_at < sqlc.narg('due_before')::timestamptz)
@@ -67,3 +69,8 @@ ORDER BY project_position NULLS LAST, id;
 UPDATE task_items
 SET project_column_id = @project_column_id, project_position = @project_position, updated_at = @updated_at
 WHERE id = @id AND workspace_id = @workspace_id;
+
+-- name: ListProjectIDsForUser :many
+SELECT DISTINCT project_id FROM task_items
+WHERE workspace_id = @workspace_id AND project_id IS NOT NULL
+  AND (creator_id = @user_id OR assignee_id = @user_id);

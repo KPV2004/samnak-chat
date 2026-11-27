@@ -10,7 +10,7 @@ import (
 
 // AddColumn appends a free-name column to a board. The caller must be able to
 // manage the board.
-func (s *Service) AddColumn(ctx context.Context, p app.Principal, projectID, name string) (domain.Column, error) {
+func (s *Service) AddColumn(ctx context.Context, p app.Principal, projectID, name, statusKey string) (domain.Column, error) {
 	proj, err := s.managedProject(ctx, p, projectID)
 	if err != nil {
 		return domain.Column{}, err
@@ -19,7 +19,7 @@ func (s *Service) AddColumn(ctx context.Context, p app.Principal, projectID, nam
 	if err != nil {
 		return domain.Column{}, err
 	}
-	c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: name, Position: len(cols)}, newID(), s.clock())
+	c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: name, Position: len(cols), StatusKey: statusKey}, newID(), s.clock())
 	if err != nil {
 		return domain.Column{}, err
 	}
@@ -28,7 +28,7 @@ func (s *Service) AddColumn(ctx context.Context, p app.Principal, projectID, nam
 
 // RenameColumn renames one column. The caller must be able to manage the
 // board.
-func (s *Service) RenameColumn(ctx context.Context, p app.Principal, projectID, columnID, name string) (domain.Column, error) {
+func (s *Service) RenameColumn(ctx context.Context, p app.Principal, projectID, columnID, name string, statusKey *string) (domain.Column, error) {
 	proj, err := s.managedProject(ctx, p, projectID)
 	if err != nil {
 		return domain.Column{}, err
@@ -37,11 +37,16 @@ func (s *Service) RenameColumn(ctx context.Context, p app.Principal, projectID, 
 	if err != nil {
 		return domain.Column{}, err
 	}
-	clean, err := domain.RenameColumn(name)
-	if err != nil {
-		return domain.Column{}, err
+	if name != "" {
+		clean, err := domain.RenameColumn(name)
+		if err != nil {
+			return domain.Column{}, err
+		}
+		col.Name = clean
 	}
-	col.Name = clean
+	if statusKey != nil {
+		col.StatusKey = *statusKey
+	}
 	return s.d.Repo.UpdateColumn(ctx, col)
 }
 
@@ -126,10 +131,29 @@ func (s *Service) DeleteColumn(ctx context.Context, p app.Principal, projectID, 
 			return nil, err
 		}
 	}
-	if err := s.d.Repo.DeleteColumn(ctx, proj.ID, columnID); err != nil {
+	var out []domain.Column
+	err = s.d.Tx.Do(ctx, func(ctx context.Context) error {
+		if err := s.d.Repo.DeleteColumn(ctx, proj.ID, columnID); err != nil {
+			return err
+		}
+		rest, err := s.d.Repo.ListColumns(ctx, proj.ID)
+		if err != nil {
+			return err
+		}
+		ids := make([]string, len(rest))
+		for i, c := range rest {
+			ids[i] = c.ID
+		}
+		if err := s.d.Repo.ReorderColumns(ctx, proj.ID, ids); err != nil {
+			return err
+		}
+		out, err = s.d.Repo.ListColumns(ctx, proj.ID)
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
-	return s.d.Repo.ListColumns(ctx, proj.ID)
+	return out, nil
 }
 
 // managedProject is managed() with the ID check.

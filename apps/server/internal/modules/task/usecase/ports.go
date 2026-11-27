@@ -14,6 +14,8 @@ type Filter struct {
 	AssigneeID string
 	CreatorID  string
 	ChannelID  string
+	ProjectID  string
+	ColumnID   string
 	Statuses   []domain.Status
 	// DueFrom (inclusive) and DueBefore (exclusive) bound DueAt; tasks without
 	// a due date never match when either is set.
@@ -50,6 +52,8 @@ type Repository interface {
 	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
 	// UpdateCard writes only the card placement of a task.
 	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error
+	// ListProjectIDsForUser returns the boards a user works on.
+	ListProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
 	// List returns up to limit tasks newest first (by ID, which is a UUIDv7).
 	// afterID pages on: only tasks older than that ID. Empty means the first
 	// page.

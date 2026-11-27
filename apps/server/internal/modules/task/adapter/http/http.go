@@ -95,6 +95,8 @@ type CreateTaskRequest struct {
 	DueAt           *time.Time `json:"due_at,omitempty"`
 	Priority        string     `json:"priority,omitempty" enum:"low,normal,high" doc:"Defaults to normal"`
 	SourceMessageID string     `json:"source_message_id,omitempty" maxLength:"36" doc:"The message the task was created from"`
+	ProjectID       string     `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to"`
+	ProjectColumnID string     `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card starts in; must be on project_id"`
 }
 
 type createInput struct {
@@ -113,7 +115,7 @@ func (h *Handler) create(ctx context.Context, in *createInput) (*taskOutput, err
 	b := in.Body
 	t, err := h.uc.Create(ctx, p, usecase.CreateInput{
 		ChannelID: b.ChannelID, Title: b.Title, Description: b.Description, AssigneeID: b.AssigneeID, DueAt: b.DueAt,
-		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID,
+		Priority: domain.Priority(b.Priority), SourceMessageID: b.SourceMessageID, ProjectID: b.ProjectID, ProjectColumnID: b.ProjectColumnID,
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -126,6 +128,8 @@ type listInput struct {
 	Creator   string `query:"creator" enum:"me" doc:"me keeps tasks the caller created"`
 	Status    string `query:"status" maxLength:"15" doc:"Comma-separated statuses: todo, doing, done"`
 	ChannelID string `query:"channel_id" maxLength:"36"`
+	ProjectID string `query:"project_id" maxLength:"36" doc:"Only cards of this board"`
+	ColumnID  string `query:"project_column_id" maxLength:"36" doc:"Only cards in this column"`
 	Due       string `query:"due" enum:"overdue,today,week" doc:"overdue: past due and not done. today: due this UTC day. week: due from the start of this UTC day for seven days"`
 	Cursor    string `query:"cursor" maxLength:"36" doc:"next_cursor of the previous page"`
 	Limit     int    `query:"limit" default:"50" minimum:"1" maximum:"100" doc:"Page size"`
@@ -147,7 +151,7 @@ func (h *Handler) list(ctx context.Context, in *listInput) (*listOutput, error) 
 		return nil, h.fail(ctx, err)
 	}
 	q := usecase.ListQuery{
-		Assignee: in.Assignee, Creator: in.Creator, ChannelID: in.ChannelID, Due: in.Due, Cursor: in.Cursor, Limit: in.Limit,
+		Assignee: in.Assignee, Creator: in.Creator, ChannelID: in.ChannelID, ProjectID: in.ProjectID, ColumnID: in.ColumnID, Due: in.Due, Cursor: in.Cursor, Limit: in.Limit,
 	}
 	for _, s := range strings.Split(in.Status, ",") {
 		if s = strings.TrimSpace(s); s != "" {

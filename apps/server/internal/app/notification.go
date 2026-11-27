@@ -86,3 +86,9 @@ func (NoopNotificationRegistry) On(string, NotificationRule) {}
 type ProjectCards interface {
 	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID string) error
 }
+
+// ProjectMembership answers which boards a user works on. The task module
+// provides it so a guest sees only the boards that hold their own tasks.
+type ProjectMembership interface {
+	ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
+}

@@ -9,6 +9,25 @@ components:
       required:
         - token
       type: object
+    AddColumnRequest:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 60
+          minLength: 1
+          type: string
+        status_key:
+          description: Optional task status this column maps to
+          enum:
+            - todo
+            - doing
+            - done
+          type:
+            - string
+            - "null"
+      required:
+        - name
+      type: object
     AddMembersInputBody:
       additionalProperties: false
       properties:
@@ -570,16 +589,6 @@ components:
         - status_key
         - created_at
       type: object
-    ColumnRequest:
-      additionalProperties: false
-      properties:
-        name:
-          maxLength: 60
-          minLength: 1
-          type: string
-      required:
-        - name
-      type: object
     CommandInfo:
       additionalProperties: false
       properties:
@@ -707,6 +716,14 @@ components:
             - low
             - normal
             - high
+          type: string
+        project_column_id:
+          description: The column the card starts in; must be on project_id
+          maxLength: 36
+          type: string
+        project_id:
+          description: The board the card belongs to
+          maxLength: 36
           type: string
         source_message_id:
           description: The message the task was created from
@@ -2242,6 +2259,22 @@ components:
             - normal
             - high
           type: string
+        project_column_id:
+          description: The column the card sits in
+          type:
+            - string
+            - "null"
+        project_id:
+          description: The board the card belongs to; null when not on a board
+          type:
+            - string
+            - "null"
+        project_position:
+          description: 0-based place in the column
+          format: int64
+          type:
+            - integer
+            - "null"
         source_message_id:
           description: The message the task was created from, if any
           type:
@@ -2270,6 +2303,9 @@ components:
         - due_at
         - priority
         - status
+        - project_id
+        - project_column_id
+        - project_position
         - created_at
         - updated_at
       type: object
@@ -2337,6 +2373,23 @@ components:
           maxLength: 250
           type: string
       type: object
+    UpdateColumnRequest:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 60
+          minLength: 1
+          type: string
+        status_key:
+          description: Optional task status this column maps to; null clears it
+          enum:
+            - todo
+            - doing
+            - done
+          type:
+            - string
+            - "null"
+      type: object
     UpdateMeInputBody:
       additionalProperties: false
       properties:
@@ -2385,8 +2438,11 @@ components:
           maxLength: 4000
           type: string
         due_at:
+          description: null clears it
           format: date-time
-          type: string
+          type:
+            - string
+            - "null"
         name:
           maxLength: 100
           minLength: 1
@@ -4712,7 +4768,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ColumnRequest"
+              $ref: "#/components/schemas/AddColumnRequest"
         required: true
       responses:
         "201":
@@ -4826,7 +4882,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/ColumnRequest"
+              $ref: "#/components/schemas/UpdateColumnRequest"
         required: true
       responses:
         "200":
@@ -4881,6 +4937,22 @@ paths:
           in: query
           name: channel_id
           schema:
+            maxLength: 36
+            type: string
+        - description: Only cards of this board
+          explode: false
+          in: query
+          name: project_id
+          schema:
+            description: Only cards of this board
+            maxLength: 36
+            type: string
+        - description: Only cards in this column
+          explode: false
+          in: query
+          name: project_column_id
+          schema:
+            description: Only cards in this column
             maxLength: 36
             type: string
         - description: "overdue: past due and not done. today: due this UTC day. week: due from the start of this UTC day for seven days"

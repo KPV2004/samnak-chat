@@ -443,3 +443,20 @@ func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID s
 	r.tasks[taskID] = t
 	return nil
 }
+
+func (r *fakeRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range r.tasks {
+		if t.WorkspaceID != workspaceID || t.ProjectID == "" {
+			continue
+		}
+		if t.CreatorID == userID || t.AssigneeID == userID {
+			if !seen[t.ProjectID] {
+				seen[t.ProjectID] = true
+				out = append(out, t.ProjectID)
+			}
+		}
+	}
+	return out, nil
+}

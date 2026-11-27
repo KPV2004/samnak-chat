@@ -46,17 +46,24 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectI
 		}
 		cols = append(cols, c)
 	}
-	stored, err := s.d.Repo.InsertProject(ctx, proj)
+	var stored domain.Project
+	out := make([]domain.Column, 0, len(cols))
+	err = s.d.Tx.Do(ctx, func(ctx context.Context) error {
+		var err error
+		if stored, err = s.d.Repo.InsertProject(ctx, proj); err != nil {
+			return err
+		}
+		for _, c := range cols {
+			sc, err := s.d.Repo.InsertColumn(ctx, c)
+			if err != nil {
+				return err
+			}
+			out = append(out, sc)
+		}
+		return nil
+	})
 	if err != nil {
 		return domain.Project{}, nil, err
-	}
-	out := make([]domain.Column, 0, len(cols))
-	for _, c := range cols {
-		sc, err := s.d.Repo.InsertColumn(ctx, c)
-		if err != nil {
-			return domain.Project{}, nil, err
-		}
-		out = append(out, sc)
 	}
 	return stored, out, nil
 }
@@ -66,7 +73,26 @@ func (s *Service) List(ctx context.Context, p app.Principal, status domain.Statu
 	if status != "" && !status.Valid() {
 		return nil, invalid("status %q is not valid", status)
 	}
-	return s.d.Repo.ListProjects(ctx, p.WorkspaceID, status)
+	items, err := s.d.Repo.ListProjects(ctx, p.WorkspaceID, status)
+	if err != nil || p.Role != app.RoleGuest || s.d.Members == nil {
+		return items, err
+	}
+	// F1: a guest sees only boards that hold their own work.
+	ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
+	if err != nil {
+		return nil, err
+	}
+	ok := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		ok[id] = true
+	}
+	out := make([]domain.Project, 0, len(items))
+	for _, item := range items {
+		if ok[item.ID] {
+			out = append(out, item)
+		}
+	}
+	return out, nil
 }
 
 // Get returns one board with its columns.
@@ -76,6 +102,9 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (domain.P
 	}
 	proj, err := s.readable(ctx, p, id)
 	if err != nil {
+		return domain.Project{}, nil, err
+	}
+	if err := s.checkGuest(ctx, p, proj); err != nil {
 		return domain.Project{}, nil, err
 	}
 	cols, err := s.d.Repo.ListColumns(ctx, proj.ID)
@@ -170,4 +199,21 @@ func (s *Service) LookupColumn(ctx context.Context, workspaceID, projectID, colu
 		return domain.Column{}, notFound("column", columnID)
 	}
 	return s.d.Repo.GetColumn(ctx, proj.ID, columnID)
+}
+
+// checkGuest hides from a guest a board without their own work (F1).
+func (s *Service) checkGuest(ctx context.Context, p app.Principal, proj domain.Project) error {
+	if p.Role != app.RoleGuest || s.d.Members == nil {
+		return nil
+	}
+	ids, err := s.d.Members.ProjectsForUser(ctx, p.WorkspaceID, p.UserID)
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		if id == proj.ID {
+			return nil
+		}
+	}
+	return notFound("project", proj.ID)
 }

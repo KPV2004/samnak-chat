@@ -305,32 +305,67 @@ func (q *Queries) ListCardsInColumn(ctx context.Context, arg ListCardsInColumnPa
 	return items, nil
 }
 
+const listProjectIDsForUser = `-- name: ListProjectIDsForUser :many
+SELECT DISTINCT project_id FROM task_items
+WHERE workspace_id = $1 AND project_id IS NOT NULL
+  AND (creator_id = $2 OR assignee_id = $2)
+`
+
+type ListProjectIDsForUserParams struct {
+	WorkspaceID uuid.UUID
+	UserID      uuid.UUID
+}
+
+func (q *Queries) ListProjectIDsForUser(ctx context.Context, arg ListProjectIDsForUserParams) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listProjectIDsForUser, arg.WorkspaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*uuid.UUID
+	for rows.Next() {
+		var project_id *uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasks = `-- name: ListTasks :many
 SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
 WHERE workspace_id = $1
   AND ($2::uuid IS NULL OR assignee_id = $2::uuid)
   AND ($3::uuid IS NULL OR creator_id = $3::uuid)
   AND ($4::uuid IS NULL OR channel_id = $4::uuid)
-  AND (cardinality($5::text[]) = 0 OR status = ANY($5::text[]))
-  AND ($6::timestamptz IS NULL OR due_at >= $6::timestamptz)
-  AND ($7::timestamptz IS NULL OR due_at < $7::timestamptz)
-  AND ($8::boolean = false OR status <> 'done')
-  AND ($9::uuid IS NULL OR id < $9::uuid)
+  AND ($5::uuid IS NULL OR project_id = $5::uuid)
+  AND ($6::uuid IS NULL OR project_column_id = $6::uuid)
+  AND (cardinality($7::text[]) = 0 OR status = ANY($7::text[]))
+  AND ($8::timestamptz IS NULL OR due_at >= $8::timestamptz)
+  AND ($9::timestamptz IS NULL OR due_at < $9::timestamptz)
+  AND ($10::boolean = false OR status <> 'done')
+  AND ($11::uuid IS NULL OR id < $11::uuid)
 ORDER BY id DESC
-LIMIT $10
+LIMIT $12
 `
 
 type ListTasksParams struct {
-	WorkspaceID uuid.UUID
-	AssigneeID  *uuid.UUID
-	CreatorID   *uuid.UUID
-	ChannelID   *uuid.UUID
-	Statuses    []string
-	DueFrom     *time.Time
-	DueBefore   *time.Time
-	OpenOnly    bool
-	AfterID     *uuid.UUID
-	PageSize    int32
+	WorkspaceID     uuid.UUID
+	AssigneeID      *uuid.UUID
+	CreatorID       *uuid.UUID
+	ChannelID       *uuid.UUID
+	ProjectID       *uuid.UUID
+	ProjectColumnID *uuid.UUID
+	Statuses        []string
+	DueFrom         *time.Time
+	DueBefore       *time.Time
+	OpenOnly        bool
+	AfterID         *uuid.UUID
+	PageSize        int32
 }
 
 func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskItem, error) {
@@ -339,6 +374,8 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 		arg.AssigneeID,
 		arg.CreatorID,
 		arg.ChannelID,
+		arg.ProjectID,
+		arg.ProjectColumnID,
 		arg.Statuses,
 		arg.DueFrom,
 		arg.DueBefore,

@@ -77,6 +77,11 @@ func (s *Service) publishEdit(ctx context.Context, p app.Principal, t domain.Tas
 // board looks like a missing one (P-6). Without the project module any board
 // reference is refused.
 func (s *Service) checkBoard(ctx context.Context, workspaceID string, t domain.Task, patch domain.Patch) error {
+	// Clearing the board also clears the column and position in Apply, so a
+	// stale column must not be checked against an empty project.
+	if patch.ProjectSet && patch.ProjectID == "" {
+		return nil
+	}
 	projectID := t.ProjectID
 	if patch.ProjectSet {
 		projectID = patch.ProjectID

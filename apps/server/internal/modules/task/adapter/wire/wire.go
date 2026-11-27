@@ -20,6 +20,9 @@ type Task struct {
 	DueAt           *time.Time `json:"due_at"`
 	Priority        string     `json:"priority" enum:"low,normal,high"`
 	Status          string     `json:"status" enum:"todo,doing,done"`
+	ProjectID       *string    `json:"project_id" doc:"The board the card belongs to; null when not on a board"`
+	ProjectColumnID *string    `json:"project_column_id" doc:"The column the card sits in"`
+	ProjectPosition *int       `json:"project_position" doc:"0-based place in the column"`
 	CreatedAt       time.Time  `json:"created_at"`
 	UpdatedAt       time.Time  `json:"updated_at"`
 }

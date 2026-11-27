@@ -44,9 +44,12 @@ func (m *Module) Provide(s *app.Services) {
 func (m *Module) Init(d *app.Deps) error {
 	m.services = d.Services
 	pool, _ := d.Platform["db"].(*pgxpool.Pool)
-	deps := usecase.Deps{Repo: postgres.New(pool), Log: d.Logger}
+	deps := usecase.Deps{Tx: d.Tx, Repo: postgres.New(pool), Log: d.Logger}
 	if cards, ok := app.Lookup[app.ProjectCards](d.Services); ok {
 		deps.Cards = cards
+	}
+	if members, ok := app.Lookup[app.ProjectMembership](d.Services); ok {
+		deps.Members = members
 	}
 	m.uc = usecase.New(deps)
 	return nil

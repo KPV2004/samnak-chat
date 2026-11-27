@@ -256,7 +256,7 @@ func (r *Repo) List(ctx context.Context, workspaceID string, f usecase.Filter, a
 	for _, o := range []struct {
 		dst **uuid.UUID
 		src string
-	}{{&p.AssigneeID, f.AssigneeID}, {&p.CreatorID, f.CreatorID}, {&p.ChannelID, f.ChannelID}, {&p.AfterID, afterID}} {
+	}{{&p.AssigneeID, f.AssigneeID}, {&p.CreatorID, f.CreatorID}, {&p.ChannelID, f.ChannelID}, {&p.ProjectID, f.ProjectID}, {&p.ProjectColumnID, f.ColumnID}, {&p.AfterID, afterID}} {
 		if *o.dst, err = optID(o.src); err != nil {
 			return nil, err
 		}
@@ -361,4 +361,32 @@ func (r *Repo) UpdateCard(ctx context.Context, workspaceID, taskID, columnID str
 	return wrap(q.UpdateTaskCard(ctx, gen.UpdateTaskCardParams{
 		ProjectColumnID: col, ProjectPosition: posInt(position), UpdatedAt: now.UTC(), ID: tid, WorkspaceID: wid,
 	}), "move card")
+}
+
+// ListProjectIDsForUser returns the boards whose cards the user created or is
+// assigned, for the guest visibility rule.
+func (r *Repo) ListProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := id(userID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListProjectIDsForUser(ctx, gen.ListProjectIDsForUserParams{WorkspaceID: wid, UserID: uid})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row != nil {
+			out = append(out, row.String())
+		}
+	}
+	return out, nil
 }
