@@ -488,6 +488,10 @@ function BoardCard({
             aria-describedby={undefined}
             aria-roledescription={t("project.dnd.role")}
             {...sortable.listeners}
+            // Dragging is a pointer extra: the menu and keyboard path is the accessible one, so the
+            // handle stays out of the tab order and out of the accessibility tree.
+            tabIndex={-1}
+            aria-hidden="true"
           >
             <GripVertical aria-hidden="true" />
           </Button>
