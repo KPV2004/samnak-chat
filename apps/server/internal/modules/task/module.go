@@ -47,8 +47,18 @@ func (*Module) Name() string { return "task" }
 // every service the module needs from them has a safe fallback.
 func (*Module) Requires() []string { return nil }
 
-// Provide exposes nothing: other modules listen for events.
-func (*Module) Provide(*app.Services) {}
+// Provide exposes the card port the project module uses to move cards when a
+// column is deleted.
+func (m *Module) Provide(s *app.Services) {
+	app.Provide[app.ProjectCards](s, cardsPort{m: m})
+}
+
+// cardsPort resolves the use case on every call: Provide runs before Init.
+type cardsPort struct{ m *Module }
+
+func (c cardsPort) MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID string) error {
+	return c.m.uc.MoveCards(ctx, workspaceID, projectID, fromColumnID, toColumnID)
+}
 
 // Init builds the use cases and registers what the module adds to others: the
 // card kind, the command and message action in chat, the notification rules

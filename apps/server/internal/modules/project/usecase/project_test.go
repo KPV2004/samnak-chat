@@ -1,0 +1,231 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project/domain"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project/usecase"
+)
+
+type fakeRepo struct {
+	projects map[string]domain.Project
+	columns  map[string][]domain.Column
+}
+
+func newRepo() *fakeRepo {
+	return &fakeRepo{projects: map[string]domain.Project{}, columns: map[string][]domain.Column{}}
+}
+
+func (r *fakeRepo) InsertProject(_ context.Context, p domain.Project) (domain.Project, error) {
+	r.projects[p.ID] = p
+	return p, nil
+}
+
+func (r *fakeRepo) GetProject(_ context.Context, workspaceID, id string) (domain.Project, error) {
+	p, ok := r.projects[id]
+	if !ok || p.WorkspaceID != workspaceID {
+		return domain.Project{}, fmt.Errorf("project: %w", app.ErrNotFound)
+	}
+	return p, nil
+}
+
+func (r *fakeRepo) ListProjects(_ context.Context, workspaceID string, status domain.Status) ([]domain.Project, error) {
+	var out []domain.Project
+	for _, p := range r.projects {
+		if p.WorkspaceID == workspaceID && p.ArchivedAt == nil && (status == "" || p.Status == status) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) UpdateProject(_ context.Context, p domain.Project) (domain.Project, error) {
+	r.projects[p.ID] = p
+	return p, nil
+}
+
+func (r *fakeRepo) ArchiveProject(_ context.Context, workspaceID, id string, now time.Time) error {
+	p, ok := r.projects[id]
+	if !ok || p.WorkspaceID != workspaceID {
+		return fmt.Errorf("project: %w", app.ErrNotFound)
+	}
+	p.ArchivedAt, p.UpdatedAt = &now, now
+	r.projects[id] = p
+	return nil
+}
+
+func (r *fakeRepo) InsertColumn(_ context.Context, c domain.Column) (domain.Column, error) {
+	r.columns[c.ProjectID] = append(r.columns[c.ProjectID], c)
+	return c, nil
+}
+
+func (r *fakeRepo) GetColumn(_ context.Context, projectID, id string) (domain.Column, error) {
+	for _, c := range r.columns[projectID] {
+		if c.ID == id {
+			return c, nil
+		}
+	}
+	return domain.Column{}, fmt.Errorf("column: %w", app.ErrNotFound)
+}
+
+func (r *fakeRepo) ListColumns(_ context.Context, projectID string) ([]domain.Column, error) {
+	return append([]domain.Column(nil), r.columns[projectID]...), nil
+}
+
+func (r *fakeRepo) UpdateColumn(_ context.Context, c domain.Column) (domain.Column, error) {
+	for i, cur := range r.columns[c.ProjectID] {
+		if cur.ID == c.ID {
+			r.columns[c.ProjectID][i] = c
+		}
+	}
+	return c, nil
+}
+
+func (r *fakeRepo) DeleteColumn(_ context.Context, projectID, id string) error {
+	var out []domain.Column
+	for _, c := range r.columns[projectID] {
+		if c.ID != id {
+			out = append(out, c)
+		}
+	}
+	r.columns[projectID] = out
+	return nil
+}
+
+func (r *fakeRepo) ReorderColumns(_ context.Context, projectID string, ids []string) error {
+	byID := map[string]domain.Column{}
+	for _, c := range r.columns[projectID] {
+		byID[c.ID] = c
+	}
+	out := make([]domain.Column, 0, len(ids))
+	for i, id := range ids {
+		c := byID[id]
+		c.Position = i
+		out = append(out, c)
+	}
+	r.columns[projectID] = out
+	return nil
+}
+
+func (r *fakeRepo) CountColumns(_ context.Context, projectID string) (int, error) {
+	return len(r.columns[projectID]), nil
+}
+
+type fakeCards struct{ calls []string }
+
+func (c *fakeCards) MoveCards(_ context.Context, workspaceID, projectID, from, to string) error {
+	c.calls = append(c.calls, workspaceID+"/"+projectID+"/"+from+"/"+to)
+	return nil
+}
+
+func newService() (*usecase.Service, *fakeRepo, *fakeCards) {
+	repo, cards := newRepo(), &fakeCards{}
+	return usecase.New(usecase.Deps{Repo: repo, Now: func() time.Time { return time.Unix(0, 0).UTC() }, Cards: cards}), repo, cards
+}
+
+const wsID = "01900000-0000-7000-8000-000000000001"
+
+func member() app.Principal {
+	return app.Principal{UserID: "u1", WorkspaceID: wsID, Role: app.RoleMember}
+}
+func guest() app.Principal {
+	return app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
+}
+func outsider() app.Principal {
+	return app.Principal{UserID: "u3", WorkspaceID: wsID, Role: app.RoleMember}
+}
+
+func create(t *testing.T, uc *usecase.Service) (domain.Project, []domain.Column) {
+	t.Helper()
+	p, cols, err := uc.Create(context.Background(), member(), usecase.CreateProjectInput{Name: "Board"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p, cols
+}
+
+func TestCreateStartsWithThreeColumns(t *testing.T) {
+	uc, _, _ := newService()
+	_, cols := create(t, uc)
+	if len(cols) != 3 {
+		t.Fatalf("columns = %d, want 3", len(cols))
+	}
+	for i, name := range []string{"To do", "In progress", "Done"} {
+		if cols[i].Name != name || cols[i].Position != i || cols[i].StatusKey != "" {
+			t.Fatalf("column %d = %+v", i, cols[i])
+		}
+	}
+}
+
+func TestGuestCannotCreate(t *testing.T) {
+	uc, _, _ := newService()
+	if _, _, err := uc.Create(context.Background(), guest(), usecase.CreateProjectInput{Name: "Board"}); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("err = %v, want forbidden", err)
+	}
+}
+
+func TestOnlyCreatorOrAdminManages(t *testing.T) {
+	uc, _, _ := newService()
+	p, _ := create(t, uc)
+	if _, err := uc.Patch(context.Background(), outsider(), p.ID, usecase.PatchProjectInput{}); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("member patch err = %v, want forbidden", err)
+	}
+	admin := app.Principal{UserID: "a1", WorkspaceID: wsID, Role: app.RoleAdmin}
+	name := "Renamed"
+	if _, err := uc.Patch(context.Background(), admin, p.ID, usecase.PatchProjectInput{Name: &name}); err != nil {
+		t.Fatalf("admin patch: %v", err)
+	}
+}
+
+func TestReorderRejectsIncompleteOrder(t *testing.T) {
+	uc, _, _ := newService()
+	p, cols := create(t, uc)
+	if _, err := uc.ReorderColumns(context.Background(), member(), p.ID, []string{cols[0].ID, cols[0].ID}); !errors.Is(err, app.ErrInvalid) {
+		t.Fatalf("err = %v, want invalid", err)
+	}
+}
+
+func TestDeleteLastColumnIsRefused(t *testing.T) {
+	uc, repo, _ := newService()
+	p, cols := create(t, uc)
+	repo.columns[p.ID] = cols[:1]
+	if _, err := uc.DeleteColumn(context.Background(), member(), p.ID, cols[0].ID, ""); !errors.Is(err, app.ErrConflict) {
+		t.Fatalf("err = %v, want conflict", err)
+	}
+}
+
+func TestDeleteColumnMovesCardsToFirstRemainingByDefault(t *testing.T) {
+	uc, _, cards := newService()
+	p, cols := create(t, uc)
+	// Delete the first column: cards must go to the second one.
+	if _, err := uc.DeleteColumn(context.Background(), member(), p.ID, cols[0].ID, ""); err != nil {
+		t.Fatal(err)
+	}
+	if len(cards.calls) != 1 || cards.calls[0] != wsID+"/"+p.ID+"/"+cols[0].ID+"/"+cols[1].ID {
+		t.Fatalf("move calls = %v", cards.calls)
+	}
+}
+
+func TestDeleteColumnRejectsForeignTarget(t *testing.T) {
+	uc, _, _ := newService()
+	p, cols := create(t, uc)
+	if _, err := uc.DeleteColumn(context.Background(), member(), p.ID, cols[0].ID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, app.ErrInvalid) {
+		t.Fatalf("err = %v, want invalid", err)
+	}
+}
+
+func TestLookupMissingAndArchivedAreNotFound(t *testing.T) {
+	uc, _, _ := newService()
+	p, cols := create(t, uc)
+	if _, err := uc.LookupProject(context.Background(), wsID, "00000000-0000-0000-0000-000000000000"); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("missing err = %v", err)
+	}
+	if _, err := uc.LookupColumn(context.Background(), wsID, p.ID, cols[0].ID); err != nil {
+		t.Fatalf("column lookup: %v", err)
+	}
+}

@@ -253,6 +253,58 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (TaskIte
 	return i, err
 }
 
+const listCardsInColumn = `-- name: ListCardsInColumn :many
+SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
+WHERE workspace_id = $1 AND project_id = $2 AND project_column_id = $3
+ORDER BY project_position NULLS LAST, id
+`
+
+type ListCardsInColumnParams struct {
+	WorkspaceID uuid.UUID
+	ProjectID   *uuid.UUID
+	ColumnID    *uuid.UUID
+}
+
+func (q *Queries) ListCardsInColumn(ctx context.Context, arg ListCardsInColumnParams) ([]TaskItem, error) {
+	rows, err := q.db.Query(ctx, listCardsInColumn, arg.WorkspaceID, arg.ProjectID, arg.ColumnID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []TaskItem
+	for rows.Next() {
+		var i TaskItem
+		if err := rows.Scan(
+			&i.ID,
+			&i.WorkspaceID,
+			&i.ChannelID,
+			&i.SourceMessageID,
+			&i.MessageID,
+			&i.Title,
+			&i.Description,
+			&i.CreatorID,
+			&i.AssigneeID,
+			&i.DueAt,
+			&i.Priority,
+			&i.Status,
+			&i.DueSoonSentAt,
+			&i.OverdueSentAt,
+			&i.CreatedAt,
+			&i.UpdatedAt,
+			&i.ProjectID,
+			&i.ProjectColumnID,
+			&i.ProjectPosition,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTasks = `-- name: ListTasks :many
 SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
 WHERE workspace_id = $1
@@ -418,4 +470,29 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (TaskIte
 		&i.ProjectPosition,
 	)
 	return i, err
+}
+
+const updateTaskCard = `-- name: UpdateTaskCard :exec
+UPDATE task_items
+SET project_column_id = $1, project_position = $2, updated_at = $3
+WHERE id = $4 AND workspace_id = $5
+`
+
+type UpdateTaskCardParams struct {
+	ProjectColumnID *uuid.UUID
+	ProjectPosition pgtype.Int4
+	UpdatedAt       time.Time
+	ID              uuid.UUID
+	WorkspaceID     uuid.UUID
+}
+
+func (q *Queries) UpdateTaskCard(ctx context.Context, arg UpdateTaskCardParams) error {
+	_, err := q.db.Exec(ctx, updateTaskCard,
+		arg.ProjectColumnID,
+		arg.ProjectPosition,
+		arg.UpdatedAt,
+		arg.ID,
+		arg.WorkspaceID,
+	)
+	return err
 }

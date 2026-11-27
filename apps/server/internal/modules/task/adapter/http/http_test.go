@@ -542,3 +542,25 @@ func TestOpenAPIDescribesTheNullableFields(t *testing.T) {
 		}
 	}
 }
+
+func (r *memRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error) {
+	var out []domain.Task
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && t.ProjectID == projectID && t.ProjectColumnID == columnID {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+	t, ok := r.tasks[taskID]
+	if !ok || t.WorkspaceID != workspaceID {
+		return fmt.Errorf("task %q: %w", taskID, app.ErrNotFound)
+	}
+	t.ProjectColumnID = columnID
+	t.ProjectPosition = position
+	t.UpdatedAt = now
+	r.tasks[taskID] = t
+	return nil
+}

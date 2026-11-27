@@ -50,6 +50,7 @@ func (h *Handler) Register(api huma.API, services *app.Services) {
 	huma.Register(api, op("task-list-items", http.MethodGet, "/items", "List the tasks of channels the caller can read", 0), h.list)
 	huma.Register(api, op("task-get-item", http.MethodGet, "/items/{id}", "Get one task", 0), h.get)
 	huma.Register(api, op("task-update-item", http.MethodPatch, "/items/{id}", "Edit a task: creator, assignee, owner or admin", 0), h.update)
+	huma.Register(api, op("task-move-card", http.MethodPost, "/items/{id}/move", "Move a card between board columns or reorder it", 0), h.moveCard)
 }
 
 func principal(ctx context.Context) (app.Principal, error) {
@@ -272,6 +273,26 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 		}
 	}
 	t, err := h.uc.Update(ctx, p, in.ID, patch)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	return &taskOutput{Body: wire.ToTask(t)}, nil
+}
+
+type moveInput struct {
+	ID   string `path:"id" maxLength:"36"`
+	Body struct {
+		ColumnID string `json:"column_id" minLength:"1" maxLength:"36"`
+		Position int    `json:"position" minimum:"0" maximum:"100000" doc:"0-based place in the column; past the end appends"`
+	}
+}
+
+func (h *Handler) moveCard(ctx context.Context, in *moveInput) (*taskOutput, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	t, err := h.uc.MoveCard(ctx, p, in.ID, in.Body.ColumnID, in.Body.Position)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}

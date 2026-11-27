@@ -57,3 +57,13 @@ WHERE id IN (
     LIMIT @batch FOR UPDATE SKIP LOCKED
 )
 RETURNING id, workspace_id, assignee_id, due_at;
+
+-- name: ListCardsInColumn :many
+SELECT * FROM task_items
+WHERE workspace_id = @workspace_id AND project_id = @project_id AND project_column_id = @column_id
+ORDER BY project_position NULLS LAST, id;
+
+-- name: UpdateTaskCard :exec
+UPDATE task_items
+SET project_column_id = @project_column_id, project_position = @project_position, updated_at = @updated_at
+WHERE id = @id AND workspace_id = @workspace_id;

@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,7 @@ func (r *fakeRepo) Update(_ context.Context, t domain.Task) (domain.Task, error)
 	// Only the editable columns are written.
 	old.Title, old.Description, old.AssigneeID, old.DueAt = t.Title, t.Description, t.AssigneeID, t.DueAt
 	old.Priority, old.Status, old.DueSoonSentAt, old.OverdueSentAt, old.UpdatedAt = t.Priority, t.Status, t.DueSoonSentAt, t.OverdueSentAt, t.UpdatedAt
+	old.ProjectID, old.ProjectColumnID, old.ProjectPosition = t.ProjectID, t.ProjectColumnID, t.ProjectPosition
 	r.tasks[t.ID] = old
 	return old, nil
 }
@@ -402,3 +404,42 @@ func (e *env) create(p app.Principal, in usecase.CreateInput) domain.Task {
 func ptr[T any](v T) *T { return &v }
 
 func isErr(err, target error) bool { return errors.Is(err, target) }
+
+func (r *fakeRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.Task
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && t.ProjectID == projectID && t.ProjectColumnID == columnID {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		pi, pj := 1<<30, 1<<30
+		if out[i].ProjectPosition != nil {
+			pi = *out[i].ProjectPosition
+		}
+		if out[j].ProjectPosition != nil {
+			pj = *out[j].ProjectPosition
+		}
+		if pi != pj {
+			return pi < pj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[taskID]
+	if !ok || t.WorkspaceID != workspaceID {
+		return fmt.Errorf("task %q: %w", taskID, app.ErrNotFound)
+	}
+	t.ProjectColumnID = columnID
+	t.ProjectPosition = position
+	t.UpdatedAt = now
+	r.tasks[taskID] = t
+	return nil
+}

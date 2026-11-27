@@ -46,6 +46,10 @@ type Repository interface {
 	// SetMessage stores the card's message ID only when none is stored, and
 	// reports whether it did.
 	SetMessage(ctx context.Context, workspaceID, id, messageID string) (bool, error)
+	// ListCardsInColumn returns the cards of one board column in position order.
+	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
+	// UpdateCard writes only the card placement of a task.
+	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error
 	// List returns up to limit tasks newest first (by ID, which is a UUIDv7).
 	// afterID pages on: only tasks older than that ID. Empty means the first
 	// page.

@@ -1,0 +1,115 @@
+package usecase_test
+
+import (
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/domain"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/usecase"
+)
+
+// boards accepts every project and column the tests use.
+type boards struct {
+	missingProject string
+	missingColumn  string
+}
+
+func (b boards) Project(_ context.Context, _, projectID string) error {
+	if projectID == b.missingProject {
+		return app.ErrNotFound
+	}
+	return nil
+}
+
+func (b boards) Column(_ context.Context, _, _, columnID string) error {
+	if columnID == b.missingColumn {
+		return app.ErrNotFound
+	}
+	return nil
+}
+
+const (
+	projectID = "0193f0f0-0000-7000-8000-0000000000c1"
+	colA      = "0193f0f0-0000-7000-8000-0000000000c2"
+	colB      = "0193f0f0-0000-7000-8000-0000000000c3"
+	colGone   = "0193f0f0-0000-7000-8000-0000000000c4"
+)
+
+func TestMoveCardAcrossColumnsShiftsOrder(t *testing.T) {
+	e := newEnv(t)
+	e.build()
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{missingColumn: colGone}, Cards: e.cards, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	ch := "0193f0f0-0000-7000-8000-0000000000d1"
+	e.channels.allow(ch, alice, bob, admin)
+	one := e.create(asAlice, usecase.CreateInput{ChannelID: ch, Title: "one"})
+	two := e.create(asAlice, usecase.CreateInput{ChannelID: ch, Title: "two"})
+	three := e.create(asAlice, usecase.CreateInput{ChannelID: ch, Title: "three"})
+	for _, id := range []string{one.ID, two.ID, three.ID} {
+		task, _ := e.repo.Get(ctx, ws, id)
+		task.ProjectID, task.ProjectColumnID = projectID, colA
+		if _, err := e.repo.Update(ctx, task); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.uc.MoveCard(ctx, asAlice, two.ID, colB, 0); err != nil {
+		t.Fatalf("move: %v", err)
+	}
+	got, _ := e.repo.ListCardsInColumn(ctx, ws, projectID, colB)
+	if len(got) != 1 || got[0].ID != two.ID {
+		t.Fatalf("column B = %+v", got)
+	}
+	if want := []string{one.ID, three.ID}; len(gotFor(t, e, colA)) != 2 || gotFor(t, e, colA)[0].ID != want[0] || gotFor(t, e, colA)[1].ID != want[1] {
+		t.Fatalf("column A order = %v", gotFor(t, e, colA))
+	}
+	if _, err := e.uc.MoveCard(ctx, asAlice, three.ID, colB, 0); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = e.repo.ListCardsInColumn(ctx, ws, projectID, colB)
+	if len(got) != 2 || got[0].ID != three.ID {
+		t.Fatalf("insert at front = %+v", got)
+	}
+}
+
+func TestMoveCardChecksPermissionAndBoard(t *testing.T) {
+	e := newEnv(t)
+	e.build()
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{missingColumn: colGone}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	ch := "0193f0f0-0000-7000-8000-0000000000d2"
+	e.channels.allow(ch, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: ch, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID = projectID, colA
+	if _, err := e.repo.Update(ctx, stored); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.uc.MoveCard(ctx, asBob, task.ID, colB, 0); !errors.Is(err, app.ErrForbidden) {
+		t.Fatalf("err = %v, want forbidden", err)
+	}
+	if _, err := e.uc.MoveCard(ctx, asAlice, task.ID, colGone, 0); !errors.Is(err, app.ErrNotFound) {
+		t.Fatalf("err = %v, want not found", err)
+	}
+}
+
+func gotFor(t *testing.T, e *env, column string) []domain.Task {
+	t.Helper()
+	got, err := e.repo.ListCardsInColumn(context.Background(), ws, projectID, column)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}

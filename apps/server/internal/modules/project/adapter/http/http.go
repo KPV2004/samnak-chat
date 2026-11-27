@@ -129,7 +129,6 @@ type CreateRequest struct {
 	Description string     `json:"description,omitempty" maxLength:"4000"`
 	Status      string     `json:"status,omitempty" enum:"active,in_progress,completed" doc:"Defaults to active"`
 	DueAt       *time.Time `json:"due_at,omitempty"`
-	Columns     []string   `json:"columns,omitempty" maxLength:"12" doc:"Column names; defaults to To do, In progress, Done"`
 }
 
 // Board is a board with its columns.
@@ -149,7 +148,7 @@ func (h *Handler) create(ctx context.Context, in *struct{ Body CreateRequest }) 
 	}
 	b := in.Body
 	proj, cols, err := h.uc.Create(ctx, p, usecase.CreateProjectInput{
-		Name: b.Name, Description: b.Description, Status: domain.Status(b.Status), DueAt: b.DueAt, Columns: b.Columns,
+		Name: b.Name, Description: b.Description, Status: domain.Status(b.Status), DueAt: b.DueAt,
 	})
 	if err != nil {
 		return nil, h.fail(ctx, err)
@@ -296,7 +295,9 @@ func (h *Handler) renameColumn(ctx context.Context, in *struct {
 func (h *Handler) reorderColumns(ctx context.Context, in *struct {
 	ID   string `path:"id" maxLength:"36"`
 	Body struct {
-		ColumnIDs []string `json:"column_ids" minItems:"1" maxItems:"50"`
+		Columns []struct {
+			ID string `json:"id" minLength:"1" maxLength:"36"`
+		} `json:"columns" minItems:"1" maxItems:"50" doc:"Every column of the board exactly once, in the new order"`
 	}
 }) (*struct {
 	Body struct {
@@ -307,7 +308,11 @@ func (h *Handler) reorderColumns(ctx context.Context, in *struct {
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	cols, err := h.uc.ReorderColumns(ctx, p, in.ID, in.Body.ColumnIDs)
+	ids := make([]string, len(in.Body.Columns))
+	for i, c := range in.Body.Columns {
+		ids[i] = c.ID
+	}
+	cols, err := h.uc.ReorderColumns(ctx, p, in.ID, ids)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}

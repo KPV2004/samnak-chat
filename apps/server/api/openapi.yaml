@@ -664,14 +664,6 @@ components:
     CreateRequest:
       additionalProperties: false
       properties:
-        columns:
-          description: Column names; defaults to To do, In progress, Done
-          items:
-            maxLength: 12
-            type: string
-          type:
-            - array
-            - "null"
         description:
           maxLength: 4000
           type: string
@@ -1501,6 +1493,16 @@ components:
     Item:
       additionalProperties: false
       properties:
+        id:
+          maxLength: 36
+          minLength: 1
+          type: string
+      required:
+        - id
+      type: object
+    Item1:
+      additionalProperties: false
+      properties:
         is_manager:
           type: boolean
         user_id:
@@ -1855,6 +1857,23 @@ components:
         - version
         - modules
       type: object
+    MoveInputBody:
+      additionalProperties: false
+      properties:
+        column_id:
+          maxLength: 36
+          minLength: 1
+          type: string
+        position:
+          description: 0-based place in the column; past the end appends
+          format: int64
+          maximum: 100000
+          minimum: 0
+          type: integer
+      required:
+        - column_id
+        - position
+      type: object
     Notification:
       additionalProperties: false
       properties:
@@ -2035,16 +2054,17 @@ components:
     Project-reorder-columnsRequest:
       additionalProperties: false
       properties:
-        column_ids:
+        columns:
+          description: Every column of the board exactly once, in the new order
           items:
-            type: string
+            $ref: "#/components/schemas/Item"
           maxItems: 50
           minItems: 1
           type:
             - array
             - "null"
       required:
-        - column_ids
+        - columns
       type: object
     Project-reorder-columnsResponse:
       additionalProperties: false
@@ -2182,7 +2202,7 @@ components:
       properties:
         members:
           items:
-            $ref: "#/components/schemas/Item"
+            $ref: "#/components/schemas/Item1"
           maxItems: 1000
           type: array
       required:
@@ -4994,6 +5014,40 @@ paths:
       security:
         - bearer: []
       summary: "Edit a task: creator, assignee, owner or admin"
+      tags:
+        - task
+  /task/items/{id}/move:
+    post:
+      operationId: task-move-card
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MoveInputBody"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Task"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Move a card between board columns or reorder it
       tags:
         - task
   /workspace:

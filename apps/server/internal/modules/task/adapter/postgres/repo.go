@@ -310,3 +310,55 @@ func (r *Repo) ClaimOverdue(ctx context.Context, now time.Time, batch int) ([]us
 	}
 	return due(out), nil
 }
+
+// ListCardsInColumn returns one column's cards in position order.
+func (r *Repo) ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	pid, err := id(projectID)
+	if err != nil {
+		return nil, err
+	}
+	col, err := id(columnID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.ListCardsInColumn(ctx, gen.ListCardsInColumnParams{WorkspaceID: wid, ProjectID: &pid, ColumnID: &col})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]domain.Task, len(rows))
+	for i, row := range rows {
+		out[i] = toDomain(row)
+	}
+	return out, nil
+}
+
+// UpdateCard writes only the card placement of one task.
+func (r *Repo) UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+	q, err := r.q(ctx)
+	if err != nil {
+		return err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return err
+	}
+	tid, err := id(taskID)
+	if err != nil {
+		return err
+	}
+	col, err := optID(columnID)
+	if err != nil {
+		return err
+	}
+	return wrap(q.UpdateTaskCard(ctx, gen.UpdateTaskCardParams{
+		ProjectColumnID: col, ProjectPosition: posInt(position), UpdatedAt: now.UTC(), ID: tid, WorkspaceID: wid,
+	}), "move card")
+}

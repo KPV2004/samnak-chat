@@ -36,6 +36,7 @@ import (
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/chat"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/helpdesk"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/notify"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/workspace"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/platform/database"
@@ -159,6 +160,7 @@ func migrate(url string) error {
 		{"task", task.Migrations},
 		{"approval", approval.Migrations},
 		{"helpdesk", helpdesk.Migrations},
+		{"project", project.Migrations},
 	}
 	for _, s := range sets {
 		if err := migrations.Run(ctx, db, s.owner, s.fsys); err != nil {
@@ -292,7 +294,7 @@ func newInstanceWith(t *testing.T, pool *pgxpool.Pool, rdb *goredis.Client, cfg 
 
 	// Every module is available, as in cmd/server's modules slice; the
 	// enabled list is what MODULES_ENABLED selects.
-	reg := app.NewRegistry(auth.New(), workspace.New(), chat.New(), notify.New(), task.New(), approval.New(), helpdesk.New())
+	reg := app.NewRegistry(auth.New(), workspace.New(), chat.New(), notify.New(), task.New(), approval.New(), helpdesk.New(), project.New())
 	mods, err := reg.Enable(modulesEnabled)
 	if err != nil {
 		t.Fatal(err)
