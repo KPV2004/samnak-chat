@@ -1,3 +1,4 @@
+import type { Task } from "@samnak/core";
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -23,7 +24,7 @@ function column(id: string, name: string, position: number) {
   return { id, project_id: "p1", name, position, status_key: null, created_at: "2026-01-01T00:00:00Z" };
 }
 
-function task(id: string, title: string, columnId: string, position: number) {
+function task(id: string, title: string, columnId: string, position: number): Task {
   return {
     id,
     channel_id: "c1",
