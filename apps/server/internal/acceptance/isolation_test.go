@@ -266,6 +266,7 @@ func scopedOps(v victim) []scopedOp {
 		{"project-get", http.MethodGet, "/project/projects/" + v.project, nil},
 		{"project-update", http.MethodPatch, "/project/projects/" + v.project, map[string]any{"name": "Hijacked"}},
 		{"project-archive", http.MethodDelete, "/project/projects/" + v.project, nil},
+		{"project-restore", http.MethodPost, "/project/projects/" + v.project + "/restore", nil},
 		{"project-create-column", http.MethodPost, "/project/projects/" + v.project + "/columns", map[string]any{"name": "Intruders"}},
 		{"project-update-column", http.MethodPatch, "/project/projects/" + v.project + "/columns/" + v.column, map[string]any{"name": "Hijacked"}},
 		{"project-reorder-columns", http.MethodPut, "/project/projects/" + v.project + "/columns", map[string]any{"columns": []map[string]any{{"id": v.column}}}},

@@ -69,11 +69,16 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectI
 }
 
 // List returns the workspace's live boards, optionally filtered by status.
-func (s *Service) List(ctx context.Context, p app.Principal, status domain.Status) ([]domain.Project, error) {
+func (s *Service) List(ctx context.Context, p app.Principal, status domain.Status, archived string) ([]domain.Project, error) {
 	if status != "" && !status.Valid() {
 		return nil, invalid("status %q is not valid", status)
 	}
-	items, err := s.d.Repo.ListProjects(ctx, p.WorkspaceID, status)
+	switch archived {
+	case "", "active", "archived", "all":
+	default:
+		return nil, invalid("archived must be active, archived or all")
+	}
+	items, err := s.d.Repo.ListProjects(ctx, p.WorkspaceID, status, archived)
 	if err != nil || p.Role != app.RoleGuest || s.d.Members == nil {
 		return items, err
 	}
@@ -100,7 +105,7 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (domain.P
 	if !validID(id) {
 		return domain.Project{}, nil, notFound("project", id)
 	}
-	proj, err := s.readable(ctx, p, id)
+	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)
 	if err != nil {
 		return domain.Project{}, nil, err
 	}
@@ -128,9 +133,12 @@ func (s *Service) Patch(ctx context.Context, p app.Principal, id string, in Patc
 	if !validID(id) {
 		return domain.Project{}, notFound("project", id)
 	}
-	proj, err := s.managed(ctx, p, id)
+	proj, err := s.manageable(ctx, p, id)
 	if err != nil {
 		return domain.Project{}, err
+	}
+	if proj.ArchivedAt != nil {
+		return domain.Project{}, fmt.Errorf("project %q is archived; restore it first: %w", id, app.ErrConflict)
 	}
 	if in.Name != nil {
 		name, err := domain.Rename(*in.Name)
@@ -161,15 +169,28 @@ func (s *Service) Patch(ctx context.Context, p app.Principal, id string, in Patc
 	return s.d.Repo.UpdateProject(ctx, proj)
 }
 
-// Archive soft-deletes a board: owner, admin or creator only.
+// Archive soft-deletes a board: owner, admin or creator only. Archiving an
+// archived board succeeds with no change.
 func (s *Service) Archive(ctx context.Context, p app.Principal, id string) error {
 	if !validID(id) {
 		return notFound("project", id)
 	}
-	if _, err := s.managed(ctx, p, id); err != nil {
+	if _, err := s.manageable(ctx, p, id); err != nil {
 		return err
 	}
 	return s.d.Repo.ArchiveProject(ctx, p.WorkspaceID, id, s.clock())
+}
+
+// Restore brings an archived board back: owner, admin or creator only. It is
+// idempotent, so restoring an active board succeeds.
+func (s *Service) Restore(ctx context.Context, p app.Principal, id string) error {
+	if !validID(id) {
+		return notFound("project", id)
+	}
+	if _, err := s.manageable(ctx, p, id); err != nil {
+		return err
+	}
+	return s.d.Repo.RestoreProject(ctx, p.WorkspaceID, id, s.clock())
 }
 
 // LookupProject returns a board by ID for other modules. It does not check a

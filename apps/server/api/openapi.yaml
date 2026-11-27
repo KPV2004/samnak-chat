@@ -4626,6 +4626,18 @@ paths:
               - in_progress
               - completed
             type: string
+        - description: active (the default) hides archived boards; all shows both
+          explode: false
+          in: query
+          name: archived
+          schema:
+            default: active
+            description: active (the default) hides archived boards; all shows both
+            enum:
+              - active
+              - archived
+              - all
+            type: string
       responses:
         "200":
           content:
@@ -4900,6 +4912,30 @@ paths:
       security:
         - bearer: []
       summary: Rename a column
+      tags:
+        - project
+  /project/projects/{id}/restore:
+    post:
+      operationId: project-restore
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: "Restore an archived board: owner, admin or creator"
       tags:
         - project
   /task/items:

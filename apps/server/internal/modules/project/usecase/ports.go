@@ -15,9 +15,10 @@ import (
 type Repository interface {
 	InsertProject(ctx context.Context, p domain.Project) (domain.Project, error)
 	GetProject(ctx context.Context, workspaceID, id string) (domain.Project, error)
-	ListProjects(ctx context.Context, workspaceID string, status domain.Status) ([]domain.Project, error)
+	ListProjects(ctx context.Context, workspaceID string, status domain.Status, archived string) ([]domain.Project, error)
 	UpdateProject(ctx context.Context, p domain.Project) (domain.Project, error)
 	ArchiveProject(ctx context.Context, workspaceID, id string, now time.Time) error
+	RestoreProject(ctx context.Context, workspaceID, id string, now time.Time) error
 
 	InsertColumn(ctx context.Context, c domain.Column) (domain.Column, error)
 	GetColumn(ctx context.Context, projectID, id string) (domain.Column, error)

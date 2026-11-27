@@ -87,6 +87,19 @@ func (s *Service) managed(ctx context.Context, p app.Principal, id string) (doma
 	return proj, nil
 }
 
+// manageable returns the project when it exists and the caller may manage it,
+// archived or not; archive and restore need this so both are idempotent.
+func (s *Service) manageable(ctx context.Context, p app.Principal, id string) (domain.Project, error) {
+	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)
+	if err != nil {
+		return domain.Project{}, err
+	}
+	if !s.canManage(p, proj) {
+		return domain.Project{}, fmt.Errorf("project %q: %w", id, app.ErrForbidden)
+	}
+	return proj, nil
+}
+
 // readable returns the project when it exists and is not archived.
 func (s *Service) readable(ctx context.Context, p app.Principal, id string) (domain.Project, error) {
 	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)

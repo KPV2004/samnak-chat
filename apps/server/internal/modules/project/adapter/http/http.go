@@ -89,6 +89,7 @@ func (h *Handler) Register(api huma.API, services *app.Services) {
 	huma.Register(api, op("project-get", http.MethodGet, "/projects/{id}", "Get a board with its columns", 0), h.get)
 	huma.Register(api, op("project-update", http.MethodPatch, "/projects/{id}", "Edit a board: owner, admin or creator", 0), h.update)
 	huma.Register(api, op("project-archive", http.MethodDelete, "/projects/{id}", "Archive a board: owner, admin or creator", http.StatusNoContent), h.archive)
+	huma.Register(api, op("project-restore", http.MethodPost, "/projects/{id}/restore", "Restore an archived board: owner, admin or creator", http.StatusNoContent), h.restore)
 	huma.Register(api, op("project-create-column", http.MethodPost, "/projects/{id}/columns", "Add a column", http.StatusCreated), h.addColumn)
 	huma.Register(api, op("project-update-column", http.MethodPatch, "/projects/{id}/columns/{columnID}", "Rename a column", 0), h.renameColumn)
 	huma.Register(api, op("project-reorder-columns", http.MethodPut, "/projects/{id}/columns", "Set the column order", 0), h.reorderColumns)
@@ -186,7 +187,8 @@ func (h *Handler) create(ctx context.Context, in *struct{ Body CreateRequest }) 
 }
 
 type listInput struct {
-	Status string `query:"status" enum:"active,in_progress,completed" doc:"Filter by status"`
+	Status   string `query:"status" enum:"active,in_progress,completed" doc:"Filter by status"`
+	Archived string `query:"archived" enum:"active,archived,all" default:"active" doc:"active (the default) hides archived boards; all shows both"`
 }
 
 type listOutput struct {
@@ -200,7 +202,7 @@ func (h *Handler) list(ctx context.Context, in *listInput) (*listOutput, error) 
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	items, err := h.uc.List(ctx, p, domain.Status(in.Status))
+	items, err := h.uc.List(ctx, p, domain.Status(in.Status), in.Archived)
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
@@ -265,6 +267,17 @@ func (h *Handler) update(ctx context.Context, in *struct {
 		return nil, h.fail(ctx, err)
 	}
 	return &projectOutput{Body: toProject(proj)}, nil
+}
+
+func (h *Handler) restore(ctx context.Context, in *idInput) (*struct{}, error) {
+	p, err := principal(ctx)
+	if err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	if err := h.uc.Restore(ctx, p, in.ID); err != nil {
+		return nil, h.fail(ctx, err)
+	}
+	return &struct{}{}, nil
 }
 
 func (h *Handler) archive(ctx context.Context, in *idInput) (*struct{}, error) {

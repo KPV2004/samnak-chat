@@ -10,7 +10,11 @@ SELECT * FROM project_projects WHERE id = @id AND workspace_id = @workspace_id;
 SELECT * FROM project_projects
 WHERE workspace_id = @workspace_id
   AND (sqlc.narg('status')::text IS NULL OR status = sqlc.narg('status')::text)
-  AND (archived_at IS NULL)
+  AND (CASE @archived::text
+        WHEN 'archived' THEN archived_at IS NOT NULL
+        WHEN 'all' THEN TRUE
+        ELSE archived_at IS NULL
+      END)
 ORDER BY created_at DESC;
 
 -- name: UpdateProject :one
@@ -20,7 +24,11 @@ WHERE id = @id AND workspace_id = @workspace_id
 RETURNING *;
 
 -- name: ArchiveProject :exec
-UPDATE project_projects SET archived_at = @archived_at, updated_at = @updated_at
+UPDATE project_projects SET archived_at = COALESCE(archived_at, @archived_at), updated_at = @updated_at
+WHERE id = @id AND workspace_id = @workspace_id;
+
+-- name: RestoreProject :exec
+UPDATE project_projects SET archived_at = NULL, updated_at = @updated_at
 WHERE id = @id AND workspace_id = @workspace_id;
 
 -- name: InsertColumn :one

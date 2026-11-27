@@ -13,7 +13,7 @@ import (
 )
 
 const archiveProject = `-- name: ArchiveProject :exec
-UPDATE project_projects SET archived_at = $1, updated_at = $2
+UPDATE project_projects SET archived_at = COALESCE(archived_at, $1), updated_at = $2
 WHERE id = $3 AND workspace_id = $4
 `
 
@@ -226,17 +226,22 @@ const listProjects = `-- name: ListProjects :many
 SELECT id, workspace_id, name, description, status, due_at, created_by, created_at, updated_at, archived_at FROM project_projects
 WHERE workspace_id = $1
   AND ($2::text IS NULL OR status = $2::text)
-  AND (archived_at IS NULL)
+  AND (CASE $3::text
+        WHEN 'archived' THEN archived_at IS NOT NULL
+        WHEN 'all' THEN TRUE
+        ELSE archived_at IS NULL
+      END)
 ORDER BY created_at DESC
 `
 
 type ListProjectsParams struct {
 	WorkspaceID uuid.UUID
 	Status      *string
+	Archived    string
 }
 
 func (q *Queries) ListProjects(ctx context.Context, arg ListProjectsParams) ([]ProjectProject, error) {
-	rows, err := q.db.Query(ctx, listProjects, arg.WorkspaceID, arg.Status)
+	rows, err := q.db.Query(ctx, listProjects, arg.WorkspaceID, arg.Status, arg.Archived)
 	if err != nil {
 		return nil, err
 	}
@@ -278,6 +283,22 @@ type ReorderColumnsParams struct {
 
 func (q *Queries) ReorderColumns(ctx context.Context, arg ReorderColumnsParams) error {
 	_, err := q.db.Exec(ctx, reorderColumns, arg.Position, arg.ID, arg.ProjectID)
+	return err
+}
+
+const restoreProject = `-- name: RestoreProject :exec
+UPDATE project_projects SET archived_at = NULL, updated_at = $1
+WHERE id = $2 AND workspace_id = $3
+`
+
+type RestoreProjectParams struct {
+	UpdatedAt   time.Time
+	ID          uuid.UUID
+	WorkspaceID uuid.UUID
+}
+
+func (q *Queries) RestoreProject(ctx context.Context, arg RestoreProjectParams) error {
+	_, err := q.db.Exec(ctx, restoreProject, arg.UpdatedAt, arg.ID, arg.WorkspaceID)
 	return err
 }
 

@@ -34,14 +34,36 @@ func (r *fakeRepo) GetProject(_ context.Context, workspaceID, id string) (domain
 	return p, nil
 }
 
-func (r *fakeRepo) ListProjects(_ context.Context, workspaceID string, status domain.Status) ([]domain.Project, error) {
+func (r *fakeRepo) ListProjects(_ context.Context, workspaceID string, status domain.Status, archived string) ([]domain.Project, error) {
 	var out []domain.Project
 	for _, p := range r.projects {
-		if p.WorkspaceID == workspaceID && p.ArchivedAt == nil && (status == "" || p.Status == status) {
-			out = append(out, p)
+		if p.WorkspaceID != workspaceID || (status != "" && p.Status != status) {
+			continue
 		}
+		switch archived {
+		case "archived":
+			if p.ArchivedAt == nil {
+				continue
+			}
+		case "all":
+		default:
+			if p.ArchivedAt != nil {
+				continue
+			}
+		}
+		out = append(out, p)
 	}
 	return out, nil
+}
+
+func (r *fakeRepo) RestoreProject(_ context.Context, workspaceID, id string, now time.Time) error {
+	p, ok := r.projects[id]
+	if !ok || p.WorkspaceID != workspaceID {
+		return fmt.Errorf("project: %w", app.ErrNotFound)
+	}
+	p.ArchivedAt, p.UpdatedAt = nil, now
+	r.projects[id] = p
+	return nil
 }
 
 func (r *fakeRepo) UpdateProject(_ context.Context, p domain.Project) (domain.Project, error) {
@@ -264,7 +286,7 @@ func TestGuestSeesOnlyBoardsWithOwnWork(t *testing.T) {
 		Now: func() time.Time { return time.Unix(0, 0).UTC() },
 	})
 	g := app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
-	items, err := uc.List(context.Background(), g, "")
+	items, err := uc.List(context.Background(), g, "", "")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,4 +306,35 @@ func createFor(t *testing.T, repo *fakeRepo, name string) (domain.Project, []dom
 		t.Fatal(err)
 	}
 	return p, cols
+}
+
+func TestArchiveRestoreLifecycle(t *testing.T) {
+	uc, _, _ := newService()
+	p, _ := create(t, uc)
+	ctx := context.Background()
+	if err := uc.Archive(ctx, member(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := uc.Archive(ctx, member(), p.ID); err != nil {
+		t.Fatalf("second archive should be idempotent: %v", err)
+	}
+	if _, _, err := uc.Get(ctx, member(), p.ID); err != nil {
+		t.Fatalf("archived board should still be readable: %v", err)
+	}
+	if _, err := uc.Patch(ctx, member(), p.ID, usecase.PatchProjectInput{}); !errors.Is(err, app.ErrConflict) {
+		t.Fatalf("patch archived err = %v, want conflict", err)
+	}
+	items, err := uc.List(ctx, member(), "", "archived")
+	if err != nil || len(items) != 1 {
+		t.Fatalf("archived list = %v, %v", items, err)
+	}
+	if err := uc.Restore(ctx, member(), p.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := uc.Restore(ctx, member(), p.ID); err != nil {
+		t.Fatalf("second restore should be idempotent: %v", err)
+	}
+	if items, _ = uc.List(ctx, member(), "", "active"); len(items) != 1 {
+		t.Fatalf("active list = %v", items)
+	}
 }

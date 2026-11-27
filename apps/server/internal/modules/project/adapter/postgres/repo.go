@@ -112,7 +112,7 @@ func (r *Repo) GetProject(ctx context.Context, workspaceID, pid string) (domain.
 	return projectOf(row), wrap(err, "project")
 }
 
-func (r *Repo) ListProjects(ctx context.Context, workspaceID string, status domain.Status) ([]domain.Project, error) {
+func (r *Repo) ListProjects(ctx context.Context, workspaceID string, status domain.Status, archived string) ([]domain.Project, error) {
 	q, err := r.q(ctx)
 	if err != nil {
 		return nil, err
@@ -126,7 +126,10 @@ func (r *Repo) ListProjects(ctx context.Context, workspaceID string, status doma
 		v := string(status)
 		st = &v
 	}
-	rows, err := q.ListProjects(ctx, gen.ListProjectsParams{WorkspaceID: wid, Status: st})
+	if archived == "" {
+		archived = "active"
+	}
+	rows, err := q.ListProjects(ctx, gen.ListProjectsParams{WorkspaceID: wid, Status: st, Archived: archived})
 	if err != nil {
 		return nil, err
 	}
@@ -171,6 +174,23 @@ func (r *Repo) ArchiveProject(ctx context.Context, workspaceID, pid string, now 
 		return err
 	}
 	return wrap(q.ArchiveProject(ctx, gen.ArchiveProjectParams{ArchivedAt: &now, UpdatedAt: now, ID: uid, WorkspaceID: wid}), "project")
+}
+
+// RestoreProject clears archived_at; it is idempotent.
+func (r *Repo) RestoreProject(ctx context.Context, workspaceID, pid string, now time.Time) error {
+	q, err := r.q(ctx)
+	if err != nil {
+		return err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return err
+	}
+	uid, err := id(pid)
+	if err != nil {
+		return err
+	}
+	return wrap(q.RestoreProject(ctx, gen.RestoreProjectParams{UpdatedAt: now, ID: uid, WorkspaceID: wid}), "project")
 }
 
 func (r *Repo) InsertColumn(ctx context.Context, c domain.Column) (domain.Column, error) {
