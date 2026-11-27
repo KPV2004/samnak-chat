@@ -245,7 +245,7 @@ func (r *Repo) List(ctx context.Context, workspaceID string, f usecase.Filter, a
 	}
 	p := gen.ListTasksParams{
 		Statuses: make([]string, len(f.Statuses)), DueFrom: utc(f.DueFrom), DueBefore: utc(f.DueBefore),
-		OpenOnly: f.OpenOnly, PageSize: int32(limit),
+		OpenOnly: f.OpenOnly, PageSize: int32(limit), ByPosition: f.ProjectID != "",
 	}
 	for i, s := range f.Statuses {
 		p.Statuses[i] = string(s)

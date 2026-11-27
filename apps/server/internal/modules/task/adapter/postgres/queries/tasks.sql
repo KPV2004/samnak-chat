@@ -35,7 +35,9 @@ WHERE workspace_id = @workspace_id
   AND (sqlc.narg('due_before')::timestamptz IS NULL OR due_at < sqlc.narg('due_before')::timestamptz)
   AND (@open_only::boolean = false OR status <> 'done')
   AND (sqlc.narg('after_id')::uuid IS NULL OR id < sqlc.narg('after_id')::uuid)
-ORDER BY id DESC
+ORDER BY
+  CASE WHEN @by_position::boolean AND project_position IS NOT NULL THEN project_position END NULLS LAST,
+  id DESC
 LIMIT @page_size;
 
 -- name: ClaimDueSoon :many

@@ -45,6 +45,7 @@ func ToTask(t domain.Task) Task {
 		ID: t.ID, ChannelID: t.ChannelID, MessageID: optional(t.MessageID), SourceMessageID: optional(t.SourceMessageID),
 		Title: t.Title, Description: t.Description, CreatorID: t.CreatorID, AssigneeID: optional(t.AssigneeID), DueAt: due,
 		Priority: string(t.Priority), Status: string(t.Status), CreatedAt: t.CreatedAt.UTC(), UpdatedAt: t.UpdatedAt.UTC(),
+		ProjectID: optional(t.ProjectID), ProjectColumnID: optional(t.ProjectColumnID), ProjectPosition: t.ProjectPosition,
 	}
 }
 

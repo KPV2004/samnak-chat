@@ -349,8 +349,10 @@ WHERE workspace_id = $1
   AND ($9::timestamptz IS NULL OR due_at < $9::timestamptz)
   AND ($10::boolean = false OR status <> 'done')
   AND ($11::uuid IS NULL OR id < $11::uuid)
-ORDER BY id DESC
-LIMIT $12
+ORDER BY
+  CASE WHEN $12::boolean AND project_position IS NOT NULL THEN project_position END NULLS LAST,
+  id DESC
+LIMIT $13
 `
 
 type ListTasksParams struct {
@@ -365,6 +367,7 @@ type ListTasksParams struct {
 	DueBefore       *time.Time
 	OpenOnly        bool
 	AfterID         *uuid.UUID
+	ByPosition      bool
 	PageSize        int32
 }
 
@@ -381,6 +384,7 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 		arg.DueBefore,
 		arg.OpenOnly,
 		arg.AfterID,
+		arg.ByPosition,
 		arg.PageSize,
 	)
 	if err != nil {

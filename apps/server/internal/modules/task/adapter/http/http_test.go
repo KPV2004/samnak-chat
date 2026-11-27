@@ -94,12 +94,29 @@ func (r *memRepo) List(_ context.Context, workspaceID string, f usecase.Filter, 
 	var out []domain.Task
 	for _, t := range r.tasks {
 		if t.WorkspaceID != workspaceID || (f.AssigneeID != "" && t.AssigneeID != f.AssigneeID) || (f.CreatorID != "" && t.CreatorID != f.CreatorID) ||
+			(f.ProjectID != "" && t.ProjectID != f.ProjectID) || (f.ColumnID != "" && t.ProjectColumnID != f.ColumnID) ||
 			(len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status)) || (afterID != "" && t.ID >= afterID) {
 			continue
 		}
 		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b domain.Task) int { return strings.Compare(b.ID, a.ID) })
+	if f.ProjectID != "" {
+		slices.SortFunc(out, func(a, b domain.Task) int {
+			pa, pb := 1<<30, 1<<30
+			if a.ProjectPosition != nil {
+				pa = *a.ProjectPosition
+			}
+			if b.ProjectPosition != nil {
+				pb = *b.ProjectPosition
+			}
+			if pa != pb {
+				return pa - pb
+			}
+			return strings.Compare(b.ID, a.ID)
+		})
+	} else {
+		slices.SortFunc(out, func(a, b domain.Task) int { return strings.Compare(b.ID, a.ID) })
+	}
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -194,6 +211,9 @@ type taskBody struct {
 	DueAt           *string `json:"due_at"`
 	Priority        string  `json:"priority"`
 	Status          string  `json:"status"`
+	ProjectID       *string `json:"project_id"`
+	ProjectColumnID *string `json:"project_column_id"`
+	ProjectPosition *int    `json:"project_position"`
 	CreatedAt       string  `json:"created_at"`
 	UpdatedAt       string  `json:"updated_at"`
 }
@@ -580,4 +600,41 @@ func (r *memRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID s
 		}
 	}
 	return out, nil
+}
+
+func TestListByProjectReturnsPlacementAndPositionOrder(t *testing.T) {
+	e := newEnv(t)
+	const project = "0193f0f0-0000-7000-8000-0000000000e1"
+	const column = "0193f0f0-0000-7000-8000-0000000000e2"
+	var made []taskBody
+	for i, title := range []string{"first", "second", "third"} {
+		made = append(made, e.create("alice", map[string]any{"channel_id": ch, "title": title}))
+		task := e.repo.tasks[made[i].ID]
+		task.ProjectID, task.ProjectColumnID = project, column
+		// Stored in the reverse of the order the API must answer.
+		pos := 2 - i
+		task.ProjectPosition = &pos
+		e.repo.tasks[task.ID] = task
+	}
+	r := e.do(http.MethodGet, "/items?project_id="+project+"&project_column_id="+column, "alice", nil)
+	var got pageBody
+	r.decode(t, &got)
+	if r.Code != 200 {
+		t.Fatalf("list = %d %s", r.Code, r.Body)
+	}
+	if len(got.Items) != 3 {
+		t.Fatalf("items = %d, want 3: %s", len(got.Items), r.Body)
+	}
+	want := []string{"third", "second", "first"}
+	for i, item := range got.Items {
+		if item.Title != want[i] {
+			t.Fatalf("order = %v", got.Items)
+		}
+		if item.ProjectID == nil || *item.ProjectID != project || item.ProjectColumnID == nil || *item.ProjectColumnID != column {
+			t.Fatalf("placement missing on %s: %s", item.Title, r.Body)
+		}
+		if item.ProjectPosition == nil || *item.ProjectPosition != i {
+			t.Fatalf("%s position = %v, want %d", item.Title, item.ProjectPosition, i)
+		}
+	}
 }
