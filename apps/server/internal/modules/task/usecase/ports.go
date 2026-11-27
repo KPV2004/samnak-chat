@@ -60,7 +60,7 @@ type Repository interface {
 	// ListCardsInColumn returns the cards of one board column in position order.
 	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
 	// UpdateCard writes only the card placement of a task.
-	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error
+	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error
 	// LockCardColumn serializes appends inside the transaction.
 	LockCardColumn(ctx context.Context, columnID string) error
 	// NextCardPosition returns the position that appends a card to a column.
@@ -97,7 +97,16 @@ type Repository interface {
 // board the server cannot check.
 type Boards interface {
 	Project(ctx context.Context, workspaceID, projectID string) error
-	Column(ctx context.Context, workspaceID, projectID, columnID string) error
+	Column(ctx context.Context, workspaceID, projectID, columnID string) (BoardColumn, error)
+	FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (BoardColumn, bool, error)
+}
+
+// BoardColumn is what the task module needs to know about a column: its bound
+// status (empty means free-name) and its position.
+type BoardColumn struct {
+	ID        string
+	Position  int
+	StatusKey string
 }
 
 // Channels answers channel visibility with chat's rules. A missing provider

@@ -334,3 +334,18 @@ func (r *Repo) CountColumns(ctx context.Context, projectID string) (int, error) 
 	n, err := q.CountColumns(ctx, pid)
 	return int(n), err
 }
+
+// FirstColumnForStatus returns the first column, by position, bound to a
+// status. A board without one is not found.
+func (r *Repo) FirstColumnForStatus(ctx context.Context, projectID, statusKey string) (domain.Column, error) {
+	q, err := r.q(ctx)
+	if err != nil {
+		return domain.Column{}, err
+	}
+	pid, err := id(projectID)
+	if err != nil {
+		return domain.Column{}, err
+	}
+	row, err := q.FirstColumnForStatus(ctx, gen.FirstColumnForStatusParams{ProjectID: pid, StatusKey: &statusKey})
+	return columnOf(row), wrap(err, "column")
+}

@@ -27,8 +27,17 @@ const (
 	MaxColumnNameRunes  = 60
 )
 
-// DefaultColumnNames are the columns a new project starts with.
-var DefaultColumnNames = []string{"To do", "In progress", "Done"}
+// DefaultColumn binds a name to a task status.
+type DefaultColumn struct {
+	Name      string
+	StatusKey string
+}
+
+// DefaultColumns are the columns a new project starts with, each bound to the
+// matching task status.
+var DefaultColumns = []DefaultColumn{
+	{"To do", "todo"}, {"In progress", "doing"}, {"Done", "done"},
+}
 
 func (s Status) Valid() bool {
 	return s == StatusActive || s == StatusInProgress || s == StatusCompleted

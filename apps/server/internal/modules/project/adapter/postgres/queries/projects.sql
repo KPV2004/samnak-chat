@@ -53,3 +53,8 @@ UPDATE project_columns SET position = @position WHERE id = @id AND project_id = 
 
 -- name: CountColumns :one
 SELECT count(*) FROM project_columns WHERE project_id = @project_id;
+-- name: FirstColumnForStatus :one
+SELECT * FROM project_columns
+WHERE project_id = @project_id AND status_key = @status_key
+ORDER BY position
+LIMIT 1;

@@ -59,6 +59,32 @@ func (q *Queries) DeleteColumn(ctx context.Context, arg DeleteColumnParams) erro
 	return err
 }
 
+const firstColumnForStatus = `-- name: FirstColumnForStatus :one
+SELECT id, project_id, name, position, status_key, created_at FROM project_columns
+WHERE project_id = $1 AND status_key = $2
+ORDER BY position
+LIMIT 1
+`
+
+type FirstColumnForStatusParams struct {
+	ProjectID uuid.UUID
+	StatusKey *string
+}
+
+func (q *Queries) FirstColumnForStatus(ctx context.Context, arg FirstColumnForStatusParams) (ProjectColumn, error) {
+	row := q.db.QueryRow(ctx, firstColumnForStatus, arg.ProjectID, arg.StatusKey)
+	var i ProjectColumn
+	err := row.Scan(
+		&i.ID,
+		&i.ProjectID,
+		&i.Name,
+		&i.Position,
+		&i.StatusKey,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const getColumn = `-- name: GetColumn :one
 SELECT id, project_id, name, position, status_key, created_at FROM project_columns WHERE id = $1 AND project_id = $2
 `

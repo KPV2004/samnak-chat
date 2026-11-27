@@ -58,8 +58,8 @@ func (m *Module) Provide(s *app.Services) {
 // cardsPort resolves the use case on every call: Provide runs before Init.
 type cardsPort struct{ m *Module }
 
-func (c cardsPort) MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID string) error {
-	return c.m.uc.MoveCards(ctx, workspaceID, projectID, fromColumnID, toColumnID)
+func (c cardsPort) MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID, actorID string) error {
+	return c.m.uc.MoveCards(ctx, workspaceID, projectID, fromColumnID, toColumnID, actorID)
 }
 
 // Init builds the use cases and registers what the module adds to others: the
@@ -220,9 +220,20 @@ func (b boards) Project(ctx context.Context, workspaceID, projectID string) erro
 	return err
 }
 
-func (b boards) Column(ctx context.Context, workspaceID, projectID, columnID string) error {
-	_, err := b.l.Column(ctx, workspaceID, projectID, columnID)
-	return err
+func (b boards) Column(ctx context.Context, workspaceID, projectID, columnID string) (usecase.BoardColumn, error) {
+	c, err := b.l.Column(ctx, workspaceID, projectID, columnID)
+	if err != nil {
+		return usecase.BoardColumn{}, err
+	}
+	return usecase.BoardColumn{ID: c.ID, Position: c.Position, StatusKey: c.StatusKey}, nil
+}
+
+func (b boards) FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (usecase.BoardColumn, bool, error) {
+	c, found, err := b.l.FirstColumnForStatus(ctx, workspaceID, projectID, statusKey)
+	if err != nil || !found {
+		return usecase.BoardColumn{}, found, err
+	}
+	return usecase.BoardColumn{ID: c.ID, Position: c.Position, StatusKey: c.StatusKey}, true, nil
 }
 
 // membershipPort resolves the use case on every call: Provide runs before Init.

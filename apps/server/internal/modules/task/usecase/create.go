@@ -70,6 +70,20 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	var stored domain.Task
 	err = s.d.Tx.Do(ctx, func(ctx context.Context) error {
 		var err error
+		// A bound column sets the new card's status before it is stored.
+		if task.ProjectID != "" && task.ProjectColumnID != "" {
+			col, err := s.columnInfo(ctx, p.WorkspaceID, task.ProjectID, task.ProjectColumnID)
+			if err != nil {
+				return err
+			}
+			if col.StatusKey != "" {
+				st := domain.Status(col.StatusKey)
+				if !st.Valid() {
+					return invalid("column status is not valid")
+				}
+				task.Status = st
+			}
+		}
 		// The position is read in the insert transaction, so two cards
 		// appended to the same column cannot take one place.
 		if task.ProjectColumnID != "" && task.ProjectPosition == nil {

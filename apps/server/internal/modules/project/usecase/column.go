@@ -127,7 +127,7 @@ func (s *Service) DeleteColumn(ctx context.Context, p app.Principal, projectID, 
 		}
 	}
 	if s.d.Cards != nil {
-		if err := s.d.Cards.MoveCards(ctx, p.WorkspaceID, proj.ID, columnID, target); err != nil {
+		if err := s.d.Cards.MoveCards(ctx, p.WorkspaceID, proj.ID, columnID, target, p.UserID); err != nil {
 			return nil, err
 		}
 	}

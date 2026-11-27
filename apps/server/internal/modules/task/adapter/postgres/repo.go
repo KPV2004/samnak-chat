@@ -342,7 +342,7 @@ func (r *Repo) ListCardsInColumn(ctx context.Context, workspaceID, projectID, co
 }
 
 // UpdateCard writes only the card placement of one task.
-func (r *Repo) UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+func (r *Repo) UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error {
 	q, err := r.q(ctx)
 	if err != nil {
 		return err
@@ -360,7 +360,7 @@ func (r *Repo) UpdateCard(ctx context.Context, workspaceID, taskID, columnID str
 		return err
 	}
 	return wrap(q.UpdateTaskCard(ctx, gen.UpdateTaskCardParams{
-		ProjectColumnID: col, ProjectPosition: posInt(position), UpdatedAt: now.UTC(), ID: tid, WorkspaceID: wid,
+		ProjectColumnID: col, ProjectPosition: posInt(position), Status: string(status), UpdatedAt: now.UTC(), ID: tid, WorkspaceID: wid,
 	}), "move card")
 }
 

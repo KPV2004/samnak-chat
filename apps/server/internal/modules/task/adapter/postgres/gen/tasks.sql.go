@@ -748,13 +748,15 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (TaskIte
 
 const updateTaskCard = `-- name: UpdateTaskCard :exec
 UPDATE task_items
-SET project_column_id = $1, project_position = $2, updated_at = $3
-WHERE id = $4 AND workspace_id = $5
+SET project_column_id = $1, project_position = $2,
+    status = $3, updated_at = $4
+WHERE id = $5 AND workspace_id = $6
 `
 
 type UpdateTaskCardParams struct {
 	ProjectColumnID *uuid.UUID
 	ProjectPosition pgtype.Int4
+	Status          string
 	UpdatedAt       time.Time
 	ID              uuid.UUID
 	WorkspaceID     uuid.UUID
@@ -764,6 +766,7 @@ func (q *Queries) UpdateTaskCard(ctx context.Context, arg UpdateTaskCardParams) 
 	_, err := q.db.Exec(ctx, updateTaskCard,
 		arg.ProjectColumnID,
 		arg.ProjectPosition,
+		arg.Status,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.WorkspaceID,

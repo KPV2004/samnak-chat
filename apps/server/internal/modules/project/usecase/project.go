@@ -2,6 +2,7 @@ package usecase
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -34,13 +35,20 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectI
 	if err != nil {
 		return domain.Project{}, nil, err
 	}
-	names := in.Columns
-	if names == nil {
-		names = domain.DefaultColumnNames
-	}
-	cols := make([]domain.Column, 0, len(names))
-	for i, name := range names {
-		c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: name, Position: i}, newID(), now)
+	cols := make([]domain.Column, 0, len(domain.DefaultColumns))
+	for i, def := range domain.DefaultColumns {
+		key := ""
+		name := def.Name
+		if in.Columns != nil {
+			// Custom names stay free-name columns.
+			if i >= len(in.Columns) {
+				break
+			}
+			name, key = in.Columns[i], ""
+		} else {
+			key = def.StatusKey
+		}
+		c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: name, Position: i, StatusKey: key}, newID(), now)
 		if err != nil {
 			return domain.Project{}, nil, err
 		}
@@ -286,4 +294,20 @@ func (s *Service) guestBoards(ctx context.Context, p app.Principal) ([]string, e
 		}
 	}
 	return out, nil
+}
+
+// FirstColumnForStatus returns the first column, by position, bound to a
+// status. found is false when the board has none.
+func (s *Service) FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (domain.Column, bool, error) {
+	if _, err := s.LookupProject(ctx, workspaceID, projectID); err != nil {
+		return domain.Column{}, false, err
+	}
+	c, err := s.d.Repo.FirstColumnForStatus(ctx, projectID, statusKey)
+	if err != nil {
+		if errors.Is(err, app.ErrNotFound) {
+			return domain.Column{}, false, nil
+		}
+		return domain.Column{}, false, err
+	}
+	return c, true, nil
 }

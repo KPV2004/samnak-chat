@@ -75,7 +75,8 @@ ORDER BY project_position NULLS LAST, id;
 
 -- name: UpdateTaskCard :exec
 UPDATE task_items
-SET project_column_id = @project_column_id, project_position = @project_position, updated_at = @updated_at
+SET project_column_id = @project_column_id, project_position = @project_position,
+    status = @status, updated_at = @updated_at
 WHERE id = @id AND workspace_id = @workspace_id;
 
 -- name: ListProjectIDsForUser :many

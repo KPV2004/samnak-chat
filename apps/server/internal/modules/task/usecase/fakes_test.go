@@ -433,7 +433,7 @@ func (r *fakeRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, 
 	return out, nil
 }
 
-func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	t, ok := r.tasks[taskID]
@@ -442,6 +442,9 @@ func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID s
 	}
 	t.ProjectColumnID = columnID
 	t.ProjectPosition = position
+	if status != "" {
+		t.Status = status
+	}
 	t.UpdatedAt = now
 	r.tasks[taskID] = t
 	return nil

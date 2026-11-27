@@ -80,6 +80,7 @@ type Column struct {
 	ID        string
 	ProjectID string
 	Position  int
+	StatusKey string
 }
 
 // ProjectLookup answers whether a board and a column exist in the workspace.
@@ -87,6 +88,9 @@ type Column struct {
 type ProjectLookup interface {
 	Project(ctx context.Context, workspaceID, projectID string) (Project, error)
 	Column(ctx context.Context, workspaceID, projectID, columnID string) (Column, error)
+	// FirstColumnForStatus returns the first column, by position, bound to a
+	// status; found is false when the board has none.
+	FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (Column, bool, error)
 }
 
 // lookup resolves the use case on every call: Provide runs before Init.
@@ -105,8 +109,16 @@ func (l lookup) Column(ctx context.Context, workspaceID, projectID, columnID str
 	if err != nil {
 		return Column{}, err
 	}
-	return Column{ID: c.ID, ProjectID: c.ProjectID, Position: c.Position}, nil
+	return Column{ID: c.ID, ProjectID: c.ProjectID, Position: c.Position, StatusKey: c.StatusKey}, nil
 }
 
 // Subscribe listens to nothing: the board module publishes no events yet.
 func (m *Module) Subscribe(app.EventBus) {}
+
+func (l lookup) FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (Column, bool, error) {
+	c, found, err := l.m.uc.FirstColumnForStatus(ctx, workspaceID, projectID, statusKey)
+	if err != nil || !found {
+		return Column{}, found, err
+	}
+	return Column{ID: c.ID, ProjectID: c.ProjectID, Position: c.Position, StatusKey: c.StatusKey}, true, nil
+}

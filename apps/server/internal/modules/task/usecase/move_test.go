@@ -17,6 +17,8 @@ import (
 type boards struct {
 	missingProject string
 	missingColumn  string
+	keys           map[string]string
+	firsts         map[string]string
 }
 
 func (b boards) Project(_ context.Context, _, projectID string) error {
@@ -26,11 +28,19 @@ func (b boards) Project(_ context.Context, _, projectID string) error {
 	return nil
 }
 
-func (b boards) Column(_ context.Context, _, _, columnID string) error {
+func (b boards) Column(_ context.Context, _, _, columnID string) (usecase.BoardColumn, error) {
 	if columnID == b.missingColumn {
-		return app.ErrNotFound
+		return usecase.BoardColumn{}, app.ErrNotFound
 	}
-	return nil
+	return usecase.BoardColumn{ID: columnID, StatusKey: b.keys[columnID]}, nil
+}
+
+func (b boards) FirstColumnForStatus(_ context.Context, _, _, statusKey string) (usecase.BoardColumn, bool, error) {
+	id, ok := b.firsts[statusKey]
+	if !ok {
+		return usecase.BoardColumn{}, false, nil
+	}
+	return usecase.BoardColumn{ID: id, StatusKey: statusKey}, true, nil
 }
 
 const (
@@ -112,4 +122,96 @@ func gotFor(t *testing.T, e *env, column string) []domain.Task {
 		t.Fatal(err)
 	}
 	return got
+}
+
+func TestMoveCardFollowsBoundColumnStatus(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{keys: map[string]string{colB: "doing"}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d3"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID, stored.Status = projectID, colA, domain.StatusTodo
+	_, _ = e.repo.Update(ctx, stored)
+	got, err := e.uc.MoveCard(ctx, asAlice, task.ID, colB, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.StatusDoing {
+		t.Fatalf("status = %s, want doing", got.Status)
+	}
+	_ = e.uc.MoveCard
+}
+
+func TestUpdateStatusMovesCardToFirstBoundColumn(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{firsts: map[string]string{"done": colB}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d4"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID, stored.Status = projectID, colA, domain.StatusTodo
+	_, _ = e.repo.Update(ctx, stored)
+	done := domain.StatusDone
+	got, err := e.uc.Update(ctx, asAlice, task.ID, domain.Patch{Status: &done})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProjectColumnID != colB || got.Status != domain.StatusDone {
+		t.Fatalf("card = %s/%s, want %s/done", got.ProjectColumnID, got.Status, colB)
+	}
+}
+
+func TestUpdateRejectsStatusThatDisagreesWithColumn(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{keys: map[string]string{colB: "doing"}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d5"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID = projectID, colA
+	_, _ = e.repo.Update(ctx, stored)
+	done := domain.StatusDone
+	_, err := e.uc.Update(ctx, asAlice, task.ID, domain.Patch{ColumnSet: true, ColumnID: colB, Status: &done})
+	if !errors.Is(err, app.ErrInvalid) {
+		t.Fatalf("err = %v, want invalid", err)
+	}
+}
+
+func TestMoveCardsSyncsTargetStatus(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{keys: map[string]string{colB: "done"}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d6"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID, stored.Status = projectID, colA, domain.StatusTodo
+	_, _ = e.repo.Update(ctx, stored)
+	if err := e.uc.MoveCards(ctx, ws, projectID, colA, colB, alice); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := e.repo.Get(ctx, ws, task.ID)
+	if got.Status != domain.StatusDone || got.ProjectColumnID != colB {
+		t.Fatalf("card = %s/%s", got.ProjectColumnID, got.Status)
+	}
 }

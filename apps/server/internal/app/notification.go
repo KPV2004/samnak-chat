@@ -84,7 +84,7 @@ func (NoopNotificationRegistry) On(string, NotificationRule) {}
 // ProjectCards is what the project module uses to keep cards consistent when
 // a column is deleted. The task module provides it.
 type ProjectCards interface {
-	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID string) error
+	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID, actorID string) error
 }
 
 // ProjectMembership answers which boards a user works on. The task module

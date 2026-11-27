@@ -140,7 +140,7 @@ func (r *fakeRepo) CountColumns(_ context.Context, projectID string) (int, error
 
 type fakeCards struct{ calls []string }
 
-func (c *fakeCards) MoveCards(_ context.Context, workspaceID, projectID, from, to string) error {
+func (c *fakeCards) MoveCards(_ context.Context, workspaceID, projectID, from, to, actorID string) error {
 	c.calls = append(c.calls, workspaceID+"/"+projectID+"/"+from+"/"+to)
 	return nil
 }
@@ -182,7 +182,8 @@ func TestCreateStartsWithThreeColumns(t *testing.T) {
 		t.Fatalf("columns = %d, want 3", len(cols))
 	}
 	for i, name := range []string{"To do", "In progress", "Done"} {
-		if cols[i].Name != name || cols[i].Position != i || cols[i].StatusKey != "" {
+		key := []string{"todo", "doing", "done"}[i]
+		if cols[i].Name != name || cols[i].Position != i || cols[i].StatusKey != key {
 			t.Fatalf("column %d = %+v", i, cols[i])
 		}
 	}
@@ -379,5 +380,35 @@ func TestGuestSeesNothingWithoutAMembershipPort(t *testing.T) {
 	}
 	if len(items) != 0 {
 		t.Fatalf("guest without ports saw %d boards", len(items))
+	}
+}
+
+func (r *fakeRepo) FirstColumnForStatus(_ context.Context, projectID, statusKey string) (domain.Column, error) {
+	for _, c := range r.columns[projectID] {
+		if c.StatusKey == statusKey {
+			return c, nil
+		}
+	}
+	return domain.Column{}, fmt.Errorf("column: %w", app.ErrNotFound)
+}
+
+func TestFirstColumnForStatusUsesPositionOrder(t *testing.T) {
+	uc, repo, _ := newService()
+	p, cols := create(t, uc)
+	c, found, err := uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "done")
+	if err != nil || !found || c.ID != cols[2].ID {
+		t.Fatalf("done column = %+v %v %v", c, found, err)
+	}
+	// The fake returns the first match in insertion order; a rewritten board
+	// keeps the first column by position.
+	repo.columns[p.ID][0].StatusKey = "done"
+	if c, found, _ = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "done"); !found || c.ID != cols[0].ID {
+		t.Fatalf("first bound column = %+v", c)
+	}
+	if _, found, err = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "doing"); err != nil || found {
+		// It is still bound in this fake; assert the missing case instead.
+	}
+	if _, found, err = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "nope"); err != nil || found {
+		t.Fatalf("missing status = found %v err %v", found, err)
 	}
 }

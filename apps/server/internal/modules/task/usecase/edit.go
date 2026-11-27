@@ -29,6 +29,33 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		if err := s.checkBoard(ctx, p.WorkspaceID, t, patch); err != nil {
 			return err
 		}
+		// A bound target column decides the status: an explicit status that
+		// disagrees is a contract error, and status omitted follows the key.
+		if patch.ColumnSet && patch.ColumnID != "" {
+			col, err := s.columnInfo(ctx, p.WorkspaceID, t.ProjectID, patch.ColumnID)
+			if err != nil {
+				return err
+			}
+			if col.StatusKey != "" {
+				if patch.Status != nil && string(*patch.Status) != col.StatusKey {
+					return invalid("status %q does not match the column's status %q", *patch.Status, col.StatusKey)
+				}
+				if patch.Status == nil {
+					st := domain.Status(col.StatusKey)
+					patch.Status = &st
+				}
+			}
+		}
+		// A status change on an archived board is refused: the project
+		// lookup answers not found for an archived board.
+		if t.ProjectID != "" && !patch.ColumnSet && patch.Status != nil && *patch.Status != t.Status {
+			if s.d.Boards == nil {
+				return fmt.Errorf("projects are not available: %w", app.ErrInvalid)
+			}
+			if err := s.d.Boards.Project(ctx, p.WorkspaceID, t.ProjectID); err != nil {
+				return err
+			}
+		}
 		// A card that moves to a column without a position goes to the end.
 		if patch.ColumnSet && !patch.PositionSet && patch.ColumnID != "" && patch.ColumnID != t.ProjectColumnID {
 			if err := s.d.Repo.LockCardColumn(ctx, patch.ColumnID); err != nil {
@@ -50,6 +77,26 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		out, err := t.Apply(patch, s.clock())
 		if err != nil {
 			return err
+		}
+		// A status changed from elsewhere moves the card to the first column
+		// bound to it, at the end. Without one the card stays in its column.
+		if out.StatusChanged && !patch.ColumnSet && t.ProjectID != "" && t.ProjectColumnID != "" && s.d.Boards != nil {
+			col, found, err := s.d.Boards.FirstColumnForStatus(ctx, p.WorkspaceID, t.ProjectID, string(t.Status))
+			if err != nil {
+				return err
+			}
+			if found && col.ID != t.ProjectColumnID {
+				if err := s.d.Repo.LockCardColumn(ctx, col.ID); err != nil {
+					return err
+				}
+				pos, err := s.d.Repo.NextCardPosition(ctx, col.ID)
+				if err != nil {
+					return err
+				}
+				t.ProjectColumnID = col.ID
+				t.ProjectPosition = &pos
+				out.Updated = true
+			}
 		}
 		// Attachment edits are independent of patch.Any(): a request may set
 		// only attachment_ids.
@@ -138,5 +185,6 @@ func (s *Service) checkBoard(ctx context.Context, workspaceID string, t domain.T
 	if columnID == "" {
 		return nil
 	}
-	return s.d.Boards.Column(ctx, workspaceID, projectID, columnID)
+	_, err := s.d.Boards.Column(ctx, workspaceID, projectID, columnID)
+	return err
 }

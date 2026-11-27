@@ -27,6 +27,8 @@ type Repository interface {
 	DeleteColumn(ctx context.Context, projectID, id string) error
 	ReorderColumns(ctx context.Context, projectID string, ids []string) error
 	CountColumns(ctx context.Context, projectID string) (int, error)
+	// FirstColumnForStatus returns the first column, by position, bound to a status.
+	FirstColumnForStatus(ctx context.Context, projectID, statusKey string) (domain.Column, error)
 }
 
 // Permissions answers workspace role questions. A missing provider answers
@@ -41,5 +43,5 @@ type Permissions interface {
 // module; nil means cards cannot be moved, so a column with cards cannot be
 // deleted.
 type Cards interface {
-	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID string) error
+	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID, actorID string) error
 }

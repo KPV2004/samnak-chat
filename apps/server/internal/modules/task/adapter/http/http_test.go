@@ -579,13 +579,16 @@ func (r *memRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, c
 	return out, nil
 }
 
-func (r *memRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, now time.Time) error {
+func (r *memRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error {
 	t, ok := r.tasks[taskID]
 	if !ok || t.WorkspaceID != workspaceID {
 		return fmt.Errorf("task %q: %w", taskID, app.ErrNotFound)
 	}
 	t.ProjectColumnID = columnID
 	t.ProjectPosition = position
+	if status != "" {
+		t.Status = status
+	}
 	t.UpdatedAt = now
 	r.tasks[taskID] = t
 	return nil
