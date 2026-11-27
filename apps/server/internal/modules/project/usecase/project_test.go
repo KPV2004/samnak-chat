@@ -405,9 +405,6 @@ func TestFirstColumnForStatusUsesPositionOrder(t *testing.T) {
 	if c, found, _ = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "done"); !found || c.ID != cols[0].ID {
 		t.Fatalf("first bound column = %+v", c)
 	}
-	if _, found, err = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "doing"); err != nil || found {
-		// It is still bound in this fake; assert the missing case instead.
-	}
 	if _, found, err = uc.FirstColumnForStatus(context.Background(), wsID, p.ID, "nope"); err != nil || found {
 		t.Fatalf("missing status = found %v err %v", found, err)
 	}

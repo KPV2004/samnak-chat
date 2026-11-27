@@ -31,8 +31,14 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		}
 		// A bound target column decides the status: an explicit status that
 		// disagrees is a contract error, and status omitted follows the key.
+		// The board may be set in the same patch (link from a task sheet), so
+		// validate against the patch's project, not the stored one.
+		effectiveProject := t.ProjectID
+		if patch.ProjectSet {
+			effectiveProject = patch.ProjectID
+		}
 		if patch.ColumnSet && patch.ColumnID != "" {
-			col, err := s.columnInfo(ctx, p.WorkspaceID, t.ProjectID, patch.ColumnID)
+			col, err := s.columnInfo(ctx, p.WorkspaceID, effectiveProject, patch.ColumnID)
 			if err != nil {
 				return err
 			}

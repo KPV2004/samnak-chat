@@ -215,3 +215,87 @@ func TestMoveCardsSyncsTargetStatus(t *testing.T) {
 		t.Fatalf("card = %s/%s", got.ProjectColumnID, got.Status)
 	}
 }
+
+func TestMoveCardToUnboundColumnKeepsStatus(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d7"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID, stored.Status = projectID, colA, domain.StatusDoing
+	_, _ = e.repo.Update(ctx, stored)
+	got, err := e.uc.MoveCard(ctx, asAlice, task.ID, colB, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Status != domain.StatusDoing {
+		t.Fatalf("status = %s, want doing", got.Status)
+	}
+}
+
+func TestUpdateStatusWithoutBoundColumnKeepsColumn(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000d8"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	stored, _ := e.repo.Get(ctx, ws, task.ID)
+	stored.ProjectID, stored.ProjectColumnID = projectID, colA
+	_, _ = e.repo.Update(ctx, stored)
+	done := domain.StatusDone
+	got, err := e.uc.Update(ctx, asAlice, task.ID, domain.Patch{Status: &done})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.ProjectColumnID != colA || got.Status != domain.StatusDone {
+		t.Fatalf("card = %s/%s, want %s/done", got.ProjectColumnID, got.Status, colA)
+	}
+}
+
+func TestCreateInBoundColumnUsesItsStatus(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{keys: map[string]string{colB: "doing"}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	channel := "0193f0f0-0000-7000-8000-0000000000d9"
+	e.channels.allow(channel, alice, bob, admin)
+	got := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one", ProjectID: projectID, ProjectColumnID: colB})
+	if got.Status != domain.StatusDoing || got.ProjectColumnID != colB {
+		t.Fatalf("created = %s/%s", got.ProjectColumnID, got.Status)
+	}
+}
+
+func TestLinkUnboundTaskToProjectAndColumn(t *testing.T) {
+	e := newEnv(t)
+	e.uc = usecase.New(usecase.Deps{
+		Tx: e.tx, Repo: e.repo, Channels: e.channels, Members: e.members, Directory: e.dir,
+		Boards: boards{keys: map[string]string{colB: "doing"}}, Events: e.events,
+		Log: slog.New(slog.NewTextHandler(io.Discard, nil)), Now: func() time.Time { return e.now },
+	})
+	ctx := context.Background()
+	channel := "0193f0f0-0000-7000-8000-0000000000da"
+	e.channels.allow(channel, alice, bob, admin)
+	task := e.create(asAlice, usecase.CreateInput{ChannelID: channel, Title: "one"})
+	got, err := e.uc.Update(ctx, asAlice, task.ID, domain.Patch{
+		ProjectSet: true, ProjectID: projectID, ColumnSet: true, ColumnID: colB,
+	})
+	if err != nil {
+		t.Fatalf("link from a task sheet: %v", err)
+	}
+	if got.ProjectID != projectID || got.ProjectColumnID != colB || got.Status != domain.StatusDoing {
+		t.Fatalf("linked = %s/%s/%s", got.ProjectID, got.ProjectColumnID, got.Status)
+	}
+}
