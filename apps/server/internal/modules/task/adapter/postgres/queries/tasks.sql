@@ -111,3 +111,6 @@ UPDATE task_attachments SET task_id = @task_id WHERE id = @id AND workspace_id =
 -- name: NextCardPosition :one
 SELECT COALESCE(MAX(project_position) + 1, 0)::integer AS position
 FROM task_items WHERE project_column_id = @column_id;
+
+-- name: LockCardColumn :exec
+SELECT pg_advisory_xact_lock(hashtextextended(@column_id::text, 0));

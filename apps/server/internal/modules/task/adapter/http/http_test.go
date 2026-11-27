@@ -217,8 +217,11 @@ type taskBody struct {
 	ProjectID       *string `json:"project_id"`
 	ProjectColumnID *string `json:"project_column_id"`
 	ProjectPosition *int    `json:"project_position"`
-	CreatedAt       string  `json:"created_at"`
-	UpdatedAt       string  `json:"updated_at"`
+	Attachments     []struct {
+		ID string `json:"id"`
+	} `json:"attachments"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type pageBody struct {
@@ -776,4 +779,29 @@ func (r *memRepo) NextCardPosition(_ context.Context, columnID string) (int, err
 		}
 	}
 	return next, nil
+}
+
+func (r *memRepo) LockCardColumn(_ context.Context, _ string) error { return nil }
+
+func TestPatchReplacesAttachmentIDs(t *testing.T) {
+	e := newEnv(t)
+	task := e.create("alice", map[string]any{"channel_id": ch, "title": "one"})
+	e.repo.attachments["0193f0f0-0000-7000-8000-0000000000aa"] = domain.Attachment{
+		ID: "0193f0f0-0000-7000-8000-0000000000aa", WorkspaceID: ws, UploaderID: alice,
+		FileName: "a.txt", Size: 10, MimeType: "text/plain",
+	}
+	r := e.do(http.MethodPatch, "/items/"+task.ID, "alice", map[string]any{
+		"attachment_ids": []string{"0193f0f0-0000-7000-8000-0000000000aa"},
+	})
+	var got taskBody
+	r.decode(t, &got)
+	if r.Code != 200 || len(got.Attachments) != 1 || got.Attachments[0].ID != "0193f0f0-0000-7000-8000-0000000000aa" {
+		t.Fatalf("patch = %d %s", r.Code, r.Body)
+	}
+	r = e.do(http.MethodPatch, "/items/"+task.ID, "alice", map[string]any{"attachment_ids": []string{}})
+	got = taskBody{}
+	r.decode(t, &got)
+	if r.Code != 200 || len(got.Attachments) != 0 {
+		t.Fatalf("clear = %d %s", r.Code, r.Body)
+	}
 }

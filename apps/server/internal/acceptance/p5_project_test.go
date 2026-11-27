@@ -89,3 +89,49 @@ func TestTicketProjectLink(t *testing.T) {
 		t.Fatalf("after clear project_id = %v", got)
 	}
 }
+
+// TestGuestSeesBoardsWithTheirTickets proves the F1 guest rule includes boards
+// where the guest is an agent of the ticket's queue.
+func TestGuestSeesBoardsWithTheirTickets(t *testing.T) {
+	pool := testPool(t)
+	rdb := testRedis(t)
+	in := newInstanceWith(t, pool, rdb, allModulesConfig(testStorage(t)))
+	c := client{t: t, url: in.url}
+
+	alice := c.signUp("alice")
+	rita := c.signUp("rita")
+	guest := c.signUp("guest")
+	ws := c.createWorkspace(alice)
+	c.addMember(alice, ws, rita)
+
+	// Invite the guest with the guest role.
+	invite := c.want(c.do("POST", "/workspace/invites", call{token: alice.access, workspace: ws,
+		body: map[string]any{"email": guest.email, "role": "guest"}}), 201)
+	c.want(c.do("POST", "/workspace/invites/accept", call{token: guest.access,
+		body: map[string]any{"token": invite.str("token")}}), 200)
+
+	agents := c.createChannel(alice, ws, unique("p5-guest-agents"), nil)
+	queue := c.createQueue(alice, ws, "IT", "IT", agents)
+	category := c.createCategory(alice, ws, queue, "Hardware")
+	c.setQueueAgents(alice, ws, queue, []string{guest.id})
+
+	board := c.want(c.do("POST", "/project/projects", call{token: alice.access, workspace: ws, body: map[string]any{"name": "Guest board"}}), 201)
+	project, _ := board.Body["project"].(map[string]any)
+	projectID, _ := project["id"].(string)
+	c.want(c.do("POST", "/project/projects", call{token: alice.access, workspace: ws, body: map[string]any{"name": "Hidden board"}}), 201)
+
+	ticket := c.want(c.do("POST", "/helpdesk/tickets", call{token: rita.access, workspace: ws, body: map[string]any{
+		"category_id": category, "title": "Printer",
+	}}), 201)
+	ticketID, _ := ticket.Body["id"].(string)
+	c.want(c.do("PATCH", "/helpdesk/tickets/"+ticketID, call{token: alice.access, workspace: ws, body: map[string]any{"project_id": projectID}}), 200)
+
+	list := c.want(c.do("GET", "/project/projects", call{token: guest.access, workspace: ws}), 200)
+	items, _ := list.Body["items"].([]any)
+	if len(items) != 1 {
+		t.Fatalf("guest boards = %d, want 1: %s", len(items), list.Body)
+	}
+	if got, _ := items[0].(map[string]any)["id"].(string); got != projectID {
+		t.Fatalf("guest board = %s, want %s", got, projectID)
+	}
+}

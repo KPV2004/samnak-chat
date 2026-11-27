@@ -31,6 +31,9 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		}
 		// A card that moves to a column without a position goes to the end.
 		if patch.ColumnSet && !patch.PositionSet && patch.ColumnID != "" && patch.ColumnID != t.ProjectColumnID {
+			if err := s.d.Repo.LockCardColumn(ctx, patch.ColumnID); err != nil {
+				return err
+			}
 			pos, err := s.d.Repo.NextCardPosition(ctx, patch.ColumnID)
 			if err != nil {
 				return err

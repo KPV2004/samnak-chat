@@ -71,5 +71,7 @@ WHERE t.workspace_id = @workspace_id AND t.project_id = ANY(@project_ids::uuid[]
 GROUP BY project_id;
 
 -- name: ListTicketProjectIDsForUser :many
-SELECT DISTINCT project_id FROM helpdesk_tickets
-WHERE workspace_id = @workspace_id AND project_id IS NOT NULL AND requester_id = @user_id;
+SELECT DISTINCT t.project_id FROM helpdesk_tickets t
+WHERE t.workspace_id = @workspace_id AND t.project_id IS NOT NULL
+  AND (t.requester_id = @user_id
+       OR t.queue_id IN (SELECT a.queue_id FROM helpdesk_queue_agents a WHERE a.user_id = @user_id));

@@ -73,6 +73,9 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 		// The position is read in the insert transaction, so two cards
 		// appended to the same column cannot take one place.
 		if task.ProjectColumnID != "" && task.ProjectPosition == nil {
+			if err := s.d.Repo.LockCardColumn(ctx, task.ProjectColumnID); err != nil {
+				return err
+			}
 			pos, err := s.d.Repo.NextCardPosition(ctx, task.ProjectColumnID)
 			if err != nil {
 				return err

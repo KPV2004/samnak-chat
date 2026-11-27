@@ -367,3 +367,17 @@ func TestGuestSeesBoardWithOwnTicket(t *testing.T) {
 		t.Fatalf("guest get: %v", err)
 	}
 }
+
+func TestGuestSeesNothingWithoutAMembershipPort(t *testing.T) {
+	repo, cards := newRepo(), &fakeCards{}
+	createFor(t, repo, "Board A")
+	uc := usecase.New(usecase.Deps{Tx: passTx{}, Repo: repo, Cards: cards, Now: func() time.Time { return time.Unix(0, 0).UTC() }})
+	g := app.Principal{UserID: "u2", WorkspaceID: wsID, Role: app.RoleGuest}
+	items, err := uc.List(context.Background(), g, "", "", false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(items) != 0 {
+		t.Fatalf("guest without ports saw %d boards", len(items))
+	}
+}

@@ -210,8 +210,10 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) erro
 }
 
 const listTicketProjectIDsForUser = `-- name: ListTicketProjectIDsForUser :many
-SELECT DISTINCT project_id FROM helpdesk_tickets
-WHERE workspace_id = $1 AND project_id IS NOT NULL AND requester_id = $2
+SELECT DISTINCT t.project_id FROM helpdesk_tickets t
+WHERE t.workspace_id = $1 AND t.project_id IS NOT NULL
+  AND (t.requester_id = $2
+       OR t.queue_id IN (SELECT a.queue_id FROM helpdesk_queue_agents a WHERE a.user_id = $2))
 `
 
 type ListTicketProjectIDsForUserParams struct {

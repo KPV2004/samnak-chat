@@ -79,13 +79,15 @@ func (s *Service) List(ctx context.Context, p app.Principal, status domain.Statu
 		return nil, invalid("archived must be active, archived or all")
 	}
 	items, err := s.d.Repo.ListProjects(ctx, p.WorkspaceID, status, archived)
-	if err != nil || p.Role != app.RoleGuest || s.d.Members == nil {
-		if err != nil {
-			return nil, err
-		}
+	if err != nil {
+		return nil, err
+	}
+	if p.Role != app.RoleGuest {
 		return s.maybeCounts(ctx, p, items, withCounts)
 	}
-	// F1: a guest sees only boards that hold their own work.
+	// F1: a guest sees only boards that hold their own work. With neither
+	// port the list is empty: a missing task or helpdesk module must never
+	// let every board through.
 	ids, err := s.guestBoards(ctx, p)
 	if err != nil {
 		return nil, err
@@ -231,7 +233,7 @@ func (s *Service) LookupColumn(ctx context.Context, workspaceID, projectID, colu
 
 // checkGuest hides from a guest a board without their own work (F1).
 func (s *Service) checkGuest(ctx context.Context, p app.Principal, proj domain.Project) error {
-	if p.Role != app.RoleGuest || s.d.Members == nil {
+	if p.Role != app.RoleGuest {
 		return nil
 	}
 	ids, err := s.guestBoards(ctx, p)

@@ -540,3 +540,5 @@ func (r *fakeRepo) NextCardPosition(_ context.Context, columnID string) (int, er
 	}
 	return next, nil
 }
+
+func (r *fakeRepo) LockCardColumn(_ context.Context, _ string) error { return nil }

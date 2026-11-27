@@ -297,7 +297,7 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 	if err != nil {
 		return nil, h.fail(ctx, err)
 	}
-	return &taskOutput{Body: wire.ToTask(t)}, nil
+	return h.detail(ctx, t)
 }
 
 type moveInput struct {

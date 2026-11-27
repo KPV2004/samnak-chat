@@ -564,3 +564,17 @@ func (r *Repo) NextCardPosition(ctx context.Context, columnID string) (int, erro
 	n, err := q.NextCardPosition(ctx, &cid)
 	return int(n), err
 }
+
+// LockCardColumn serializes appends within a transaction, so two cards that
+// read the same max position cannot take one place.
+func (r *Repo) LockCardColumn(ctx context.Context, columnID string) error {
+	q, err := r.q(ctx)
+	if err != nil {
+		return err
+	}
+	cid, err := id(columnID)
+	if err != nil {
+		return err
+	}
+	return q.LockCardColumn(ctx, cid.String())
+}

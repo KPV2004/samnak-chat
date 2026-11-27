@@ -621,6 +621,15 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 	return items, nil
 }
 
+const lockCardColumn = `-- name: LockCardColumn :exec
+SELECT pg_advisory_xact_lock(hashtextextended($1::text, 0))
+`
+
+func (q *Queries) LockCardColumn(ctx context.Context, columnID string) error {
+	_, err := q.db.Exec(ctx, lockCardColumn, columnID)
+	return err
+}
+
 const nextCardPosition = `-- name: NextCardPosition :one
 SELECT COALESCE(MAX(project_position) + 1, 0)::integer AS position
 FROM task_items WHERE project_column_id = $1
