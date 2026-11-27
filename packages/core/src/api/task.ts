@@ -12,6 +12,7 @@ export type TaskPriority = Task["priority"];
 export type TaskPage = Schemas["TaskPage"];
 export type CreateTaskInput = Schemas["CreateTaskRequest"];
 export type UpdateTaskInput = Schemas["UpdateTaskRequest"];
+export type MoveTaskInput = Schemas["MoveInputBody"];
 
 type Query = NonNullable<paths["/task/items"]["get"]["parameters"]["query"]>;
 export type TaskDue = NonNullable<Query["due"]>;
@@ -23,6 +24,10 @@ export interface ListTasksParams {
   creator?: Query["creator"];
   status?: TaskStatus[];
   channel_id?: string;
+  /** Only cards of this board. */
+  project_id?: string;
+  /** Only cards in this column. */
+  project_column_id?: string;
   due?: TaskDue;
   /** `next_cursor` of the previous page. */
   cursor?: string;
@@ -36,6 +41,8 @@ export interface TaskApi {
   getTask(id: string): Promise<Task>;
   /** Only the fields given change; `null` clears `assignee_id` and `due_at`. */
   updateTask(id: string, patch: UpdateTaskInput): Promise<Task>;
+  /** Moves a card to a column at a 0-based position; past the end appends. */
+  moveTask(id: string, input: MoveTaskInput): Promise<Task>;
 }
 
 const base = "/api/v1/task";
@@ -51,6 +58,8 @@ export function createTaskApi(client: ApiClient): TaskApi {
         creator: params.creator,
         status: params.status?.join(","),
         channel_id: params.channel_id,
+        project_id: params.project_id,
+        project_column_id: params.project_column_id,
         due: params.due,
         cursor: params.cursor,
         limit: params.limit,
@@ -64,5 +73,7 @@ export function createTaskApi(client: ApiClient): TaskApi {
     getTask: (id) => client.request(`${base}/items/${enc(id)}`),
     updateTask: (id, patch) =>
       client.request(`${base}/items/${enc(id)}`, { method: "PATCH", headers: json, body: JSON.stringify(patch) }),
+    moveTask: (id, input) =>
+      client.request(`${base}/items/${enc(id)}/move`, { method: "POST", headers: json, body: JSON.stringify(input) }),
   };
 }

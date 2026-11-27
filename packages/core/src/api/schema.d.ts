@@ -915,6 +915,79 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/project/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List the workspace's boards */
+        get: operations["project-list"];
+        put?: never;
+        /** Create a board with its columns */
+        post: operations["project-create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/project/projects/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Get a board with its columns */
+        get: operations["project-get"];
+        put?: never;
+        post?: never;
+        /** Archive a board: owner, admin or creator */
+        delete: operations["project-archive"];
+        options?: never;
+        head?: never;
+        /** Edit a board: owner, admin or creator */
+        patch: operations["project-update"];
+        trace?: never;
+    };
+    "/project/projects/{id}/columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /** Set the column order */
+        put: operations["project-reorder-columns"];
+        /** Add a column */
+        post: operations["project-create-column"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/project/projects/{id}/columns/{columnID}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Delete a column and move its cards */
+        delete: operations["project-delete-column"];
+        options?: never;
+        head?: never;
+        /** Rename a column */
+        patch: operations["project-update-column"];
+        trace?: never;
+    };
     "/task/items": {
         parameters: {
             query?: never;
@@ -949,6 +1022,23 @@ export interface paths {
         head?: never;
         /** Edit a task: creator, assignee, owner or admin */
         patch: operations["task-update-item"];
+        trace?: never;
+    };
+    "/task/items/{id}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Move a card between board columns or reorder it */
+        post: operations["task-move-card"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/workspace": {
@@ -1149,6 +1239,14 @@ export interface components {
         AcceptInviteInputBody: {
             token: string;
         };
+        AddColumnRequest: {
+            name: string;
+            /**
+             * @description Optional task status this column maps to
+             * @enum {string|null}
+             */
+            status_key?: "todo" | "doing" | "done" | null;
+        };
         AddMembersInputBody: {
             user_ids: string[] | null;
         };
@@ -1328,6 +1426,10 @@ export interface components {
             /** @enum {string} */
             target_type: "member" | "invite" | "group";
         };
+        Board: {
+            columns: components["schemas"]["Column"][];
+            project: components["schemas"]["Project"];
+        };
         Channel: {
             /** Format: date-time */
             archived_at: string | null;
@@ -1374,6 +1476,16 @@ export interface components {
             joined_at: string;
             user_id: string;
         };
+        Column: {
+            /** Format: date-time */
+            created_at: string;
+            id: string;
+            name: string;
+            /** Format: int64 */
+            position: number;
+            project_id: string;
+            status_key: string | null;
+        };
         CommandInfo: {
             description: string;
             module: string;
@@ -1407,6 +1519,17 @@ export interface components {
             /** @enum {string} */
             role: "admin" | "member" | "guest";
         };
+        CreateRequest: {
+            description?: string;
+            /** Format: date-time */
+            due_at?: string;
+            name: string;
+            /**
+             * @description Defaults to active
+             * @enum {string}
+             */
+            status?: "active" | "in_progress" | "completed";
+        };
         CreateTaskRequest: {
             /** @description An active member who can read the channel */
             assignee_id?: string;
@@ -1420,6 +1543,10 @@ export interface components {
              * @enum {string}
              */
             priority?: "low" | "normal" | "high";
+            /** @description The column the card starts in; must be on project_id */
+            project_column_id?: string;
+            /** @description The board the card belongs to */
+            project_id?: string;
             /** @description The message the task was created from */
             source_message_id?: string;
             title: string;
@@ -1717,6 +1844,9 @@ export interface components {
             token?: string;
         };
         Item: {
+            id: string;
+        };
+        Item1: {
             is_manager: boolean;
             user_id: string;
         };
@@ -1762,6 +1892,9 @@ export interface components {
             items: components["schemas"]["Message"][];
         };
         ListOutputBody: {
+            items: components["schemas"]["Project"][];
+        };
+        ListOutputBody1: {
             items: components["schemas"]["Workspace"][];
         };
         LoginInputBody: {
@@ -1851,6 +1984,14 @@ export interface components {
             /** @example 0.0.0-dev */
             version: string;
         };
+        MoveInputBody: {
+            column_id: string;
+            /**
+             * Format: int64
+             * @description 0-based place in the column; past the end appends
+             */
+            position: number;
+        };
         Notification: {
             body: string;
             /** Format: date-time */
@@ -1897,6 +2038,32 @@ export interface components {
             method: string;
             /** @description Presigned URL; send the file bytes to it */
             url: string;
+        };
+        Project: {
+            /** Format: date-time */
+            archived_at: string | null;
+            /** Format: date-time */
+            created_at: string;
+            created_by: string;
+            description: string;
+            /** Format: date-time */
+            due_at: string | null;
+            id: string;
+            name: string;
+            status: string;
+            /** Format: date-time */
+            updated_at: string;
+            workspace_id: string;
+        };
+        "Project-delete-columnResponse": {
+            items: components["schemas"]["Column"][];
+        };
+        "Project-reorder-columnsRequest": {
+            /** @description Every column of the board exactly once, in the new order */
+            columns: components["schemas"]["Item"][] | null;
+        };
+        "Project-reorder-columnsResponse": {
+            items: components["schemas"]["Column"][];
         };
         Reaction: {
             /** Format: int64 */
@@ -1949,7 +2116,7 @@ export interface components {
             thread_root_id?: string;
         };
         SetGroupMembersInputBody: {
-            members: components["schemas"]["Item"][];
+            members: components["schemas"]["Item1"][];
         };
         Task: {
             assignee_id: string | null;
@@ -1965,6 +2132,15 @@ export interface components {
             message_id: string | null;
             /** @enum {string} */
             priority: "low" | "normal" | "high";
+            /** @description The column the card sits in */
+            project_column_id: string | null;
+            /** @description The board the card belongs to; null when not on a board */
+            project_id: string | null;
+            /**
+             * Format: int64
+             * @description 0-based place in the column
+             */
+            project_position: number | null;
             /** @description The message the task was created from, if any */
             source_message_id: string | null;
             /** @enum {string} */
@@ -2002,6 +2178,14 @@ export interface components {
             name?: string;
             topic?: string;
         };
+        UpdateColumnRequest: {
+            name?: string;
+            /**
+             * @description Optional task status this column maps to; null clears it
+             * @enum {string|null}
+             */
+            status_key?: "todo" | "doing" | "done" | null;
+        };
         UpdateMeInputBody: {
             /** @description http or https URL; empty removes the avatar */
             avatar_url?: string;
@@ -2023,6 +2207,17 @@ export interface components {
             /** @enum {string} */
             status?: "active" | "deactivated";
         };
+        UpdateRequest: {
+            description?: string;
+            /**
+             * Format: date-time
+             * @description null clears it
+             */
+            due_at?: string | null;
+            name?: string;
+            /** @enum {string} */
+            status?: "active" | "in_progress" | "completed";
+        };
         UpdateTaskRequest: {
             /** @description An active member who can read the channel; null clears it */
             assignee_id?: string | null;
@@ -2034,6 +2229,15 @@ export interface components {
             due_at?: string | null;
             /** @enum {string} */
             priority?: "low" | "normal" | "high";
+            /** @description The column the card sits in; must be on project_id */
+            project_column_id?: string | null;
+            /** @description The board the card belongs to; null removes it from the board */
+            project_id?: string | null;
+            /**
+             * Format: int64
+             * @description 0-based place in the column
+             */
+            project_position?: number | null;
             /** @enum {string} */
             status?: "todo" | "doing" | "done";
             title?: string;
@@ -4390,6 +4594,307 @@ export interface operations {
             };
         };
     };
+    "project-list": {
+        parameters: {
+            query?: {
+                /** @description Filter by status */
+                status?: "active" | "in_progress" | "completed";
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ListOutputBody"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-create": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-get": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Board"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-update": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-reorder-columns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Project-reorder-columnsRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project-reorder-columnsResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-create-column": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AddColumnRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Column"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-delete-column": {
+        parameters: {
+            query?: {
+                /** @description Where the cards of the deleted column move; defaults to the first remaining column */
+                target_column_id?: string;
+            };
+            header?: never;
+            path: {
+                id: string;
+                columnID: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project-delete-columnResponse"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    "project-update-column": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+                columnID: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateColumnRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Column"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "task-list-items": {
         parameters: {
             query?: {
@@ -4400,6 +4905,10 @@ export interface operations {
                 /** @description Comma-separated statuses: todo, doing, done */
                 status?: string;
                 channel_id?: string;
+                /** @description Only cards of this board */
+                project_id?: string;
+                /** @description Only cards in this column */
+                project_column_id?: string;
                 /** @description overdue: past due and not done. today: due this UTC day. week: due from the start of this UTC day for seven days */
                 due?: "overdue" | "today" | "week";
                 /** @description next_cursor of the previous page */
@@ -4532,6 +5041,41 @@ export interface operations {
             };
         };
     };
+    "task-move-card": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MoveInputBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Task"];
+                };
+            };
+            /** @description Error */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     "workspace-list": {
         parameters: {
             query?: never;
@@ -4547,7 +5091,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["ListOutputBody"];
+                    "application/json": components["schemas"]["ListOutputBody1"];
                 };
             };
             /** @description Error */

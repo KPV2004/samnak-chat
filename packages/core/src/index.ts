@@ -43,6 +43,8 @@ export { createNotificationStore } from "./notify/store";
 export type { NotificationState, NotificationStore, NotificationStoreOptions } from "./notify/store";
 export { createTaskApi } from "./api/task";
 export type * from "./api/task";
+export { createProjectApi } from "./api/project";
+export type * from "./api/project";
 export { createExtensionsApi } from "./api/extensions";
 export type * from "./api/extensions";
 export { parseTaskCard } from "./task/card";

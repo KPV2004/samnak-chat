@@ -15,6 +15,9 @@ const task: Task = {
   due_at: null,
   priority: "normal",
   status: "todo",
+  project_id: null,
+  project_column_id: null,
+  project_position: null,
   created_at: "2026-01-01T09:00:00Z",
   updated_at: "2026-01-01T09:00:00Z",
 };
