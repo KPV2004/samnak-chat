@@ -11,7 +11,7 @@ import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalList
 import { CSS } from "@dnd-kit/utilities";
 import type { Board, Column, Task } from "@samnak/core";
 import { useQueryClient } from "@tanstack/react-query";
-import { ArrowDown, ArrowUp, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, GripVertical, MoreHorizontal, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
@@ -38,6 +38,8 @@ import { stretchedLink } from "../pages/module-ui";
 import { taskStatusTones } from "../task/format";
 import { invalidateBoard, useColumnCards, useProjectApi, useTaskApiForBoard } from "./api";
 
+const taskStatuses = ["todo", "doing", "done"] as const;
+
 /* eslint-disable react-hooks/refs -- dnd-kit's useSortable returns DOM refs and listener props that are meant for the rendered node. */
 
 interface Props {
@@ -48,6 +50,12 @@ interface Props {
 }
 
 /** null positions sort last, so a card without a place never jumps above the board. */
+type BoundStatus = "todo" | "doing" | "done";
+
+function boundKey(columns: Column[], columnId: string): BoundStatus | null {
+  return (columns.find((c) => c.id === columnId)?.status_key as BoundStatus | null) ?? null;
+}
+
 function byPosition(a: Task, b: Task) {
   return (a.project_position ?? Number.MAX_SAFE_INTEGER) - (b.project_position ?? Number.MAX_SAFE_INTEGER);
 }
@@ -82,6 +90,7 @@ export function ProjectBoard({ board, canManage, onOpenTask, onNewTask }: Props)
   const [moving, setMoving] = useState<{ task: Task; columnId: string } | null>(null);
   const [announce, setAnnounce] = useState("");
   const [columnDialog, setColumnDialog] = useState<{ mode: "add" } | { mode: "rename"; column: Column } | null>(null);
+  const [statusColumn, setStatusColumn] = useState<Column | null>(null);
   const [deleting, setDeleting] = useState<Column | null>(null);
   const [now] = useState(() => Date.now());
 
@@ -210,6 +219,7 @@ export function ProjectBoard({ board, canManage, onOpenTask, onNewTask }: Props)
               onMove={(task) => setMoving({ task, columnId: column.id })}
               onMoveOne={(task, position) => void move(task, column.id, Math.max(0, position))}
               onEdit={() => setColumnDialog({ mode: "rename", column })}
+              onStatus={() => setStatusColumn(column)}
               onMoveColumn={(delta) => void reorderColumns(column, delta)}
               onDelete={() => setDeleting(column)}
               onKeyDown={onCardKeyDown}
@@ -248,6 +258,10 @@ export function ProjectBoard({ board, canManage, onOpenTask, onNewTask }: Props)
         <ColumnDialog boardId={board.project.id} columns={columns} dialog={columnDialog} onClose={() => setColumnDialog(null)} />
       )}
 
+      {statusColumn && (
+        <ColumnStatusDialog boardId={board.project.id} column={columns.find((c) => c.id === statusColumn.id) ?? statusColumn} onClose={() => setStatusColumn(null)} />
+      )}
+
       {deleting && (
         <DeleteColumnDialog
           boardId={board.project.id}
@@ -272,6 +286,7 @@ function BoardColumn({
   onMove,
   onMoveOne,
   onEdit,
+  onStatus,
   onMoveColumn,
   onDelete,
   onKeyDown,
@@ -290,6 +305,7 @@ function BoardColumn({
   /** The 0-based position in this column the card should take. */
   onMoveOne: (task: Task, position: number) => void;
   onEdit: () => void;
+  onStatus: () => void;
   onMoveColumn: (delta: -1 | 1) => void;
   onDelete: () => void;
   onKeyDown: (e: KeyboardEvent<HTMLDivElement>, task: Task) => void;
@@ -342,6 +358,10 @@ function BoardColumn({
               <DropdownMenuItem onSelect={onEdit}>
                 <Pencil aria-hidden="true" />
                 {t("project.column.rename")}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={onStatus}>
+                <Check aria-hidden="true" className={column.status_key ? undefined : "opacity-0"} />
+                {t("project.column.status")}
               </DropdownMenuItem>
               <DropdownMenuItem disabled={index === 0} onSelect={() => onMoveColumn(-1)}>
                 <ArrowUp aria-hidden="true" />
@@ -499,6 +519,9 @@ function BoardCard({
             </span>
             {due && <span className={cn(overdue && "text-destructive")}>{overdue ? t("project.card.overdue") : due}</span>}
             <Badge variant="outline">{t(`task.priority.${task.priority}`)}</Badge>
+            <Badge variant={tone.badge} className={tone.text}>
+              {t(`task.status.${task.status}`)}
+            </Badge>
           </p>
         </div>
         {canManage && (
@@ -560,6 +583,11 @@ function MoveDialog({
               ))}
             </NativeSelect>
           </label>
+          {boundKey(columns, columnId) && (
+            <p className="m-0 text-xs text-muted-foreground">
+              {t("project.moveBoundHint", { status: t(`task.status.${boundKey(columns, columnId) as BoundStatus}`) })}
+            </p>
+          )}
           <label className="grid gap-1 text-sm">
             <span>{t("project.movePosition")}</span>
             <Input type="number" min={1} value={place} onChange={(e) => setPlace(Math.max(1, Number(e.target.value) || 1))} />
@@ -640,6 +668,64 @@ function ColumnDialog({
             </Button>
           </DialogFooter>
         </form>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ColumnStatusDialog({ boardId, column, onClose }: { boardId: string; column: Column; onClose: () => void }) {
+  const t = useT();
+  const api = useProjectApi();
+  const queryClient = useQueryClient();
+  const [value, setValue] = useState(column.status_key ?? "");
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
+
+  async function save() {
+    setSaving(true);
+    setFailed(null);
+    try {
+      await api.updateColumn(boardId, column.id, { status_key: (value || null) as "todo" | "doing" | "done" | null });
+      toast.success(t("project.column.statusSaved"));
+      void queryClient.invalidateQueries({ queryKey: ["project"] });
+      onClose();
+    } catch (err) {
+      setFailed(t(errorKey(err)));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="sm:max-w-sm">
+        <DialogHeader>
+          <DialogTitle>{t("project.column.status")}</DialogTitle>
+          <DialogDescription>{column.name}</DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-3">
+          <label className="grid gap-1 text-sm">
+            <span>{t("project.column.status")}</span>
+            <NativeSelect value={value} onChange={(e) => setValue(e.target.value)}>
+              <option value="">{t("project.column.statusNone")}</option>
+              {taskStatuses.map((status) => (
+                <option key={status} value={status}>
+                  {t(`task.status.${status}`)}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          <p className="m-0 text-xs text-muted-foreground">{t("project.column.statusHint")}</p>
+          <FormError message={failed} />
+        </div>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            {t("cancel")}
+          </Button>
+          <Button type="button" disabled={saving} onClick={() => void save()}>
+            {t("save")}
+          </Button>
+        </DialogFooter>
       </DialogContent>
     </Dialog>
   );

@@ -1,4 +1,4 @@
-import type { Task, TaskFile, TaskPriority, TaskStatus } from "@samnak/core";
+import type { Task, TaskFile, TaskPriority, TaskStatus, UpdateTaskInput } from "@samnak/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
@@ -82,6 +82,7 @@ function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void
   const [status, setStatus] = useState<TaskStatus>(task.status);
   const [projectId, setProjectId] = useState(task.project_id ?? "");
   const [columnId, setColumnId] = useState(task.project_column_id ?? "");
+  const [columnTouched, setColumnTouched] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [files, setFiles] = useState<TaskFile[]>(task.attachments ?? []);
@@ -106,18 +107,25 @@ function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void
   async function save() {
     setSaving(true);
     setFailed(null);
+    const projectChanged = projectId !== (task.project_id ?? "");
+    // A status change alone must not carry the column: the server moves the card to the first
+    // column bound to that status, and a status+column that disagree in one PATCH is a 400 (B2).
+    const sendLink = projectOn && (projectChanged || columnTouched);
+    const patch: UpdateTaskInput = {
+      title: title.trim(),
+      description,
+      assignee_id: assigneeId || null,
+      due_at: due ? new Date(`${due}T00:00:00Z`).toISOString() : null,
+      priority,
+      attachment_ids: files.map((file) => file.id),
+    };
+    if (status !== task.status) patch.status = status;
+    if (sendLink) {
+      patch.project_id = projectId || null;
+      patch.project_column_id = projectId ? effectiveColumn || null : null;
+    }
     try {
-      await api.updateTask(task.id, {
-        title: title.trim(),
-        description,
-        assignee_id: assigneeId || null,
-        due_at: due ? new Date(`${due}T00:00:00Z`).toISOString() : null,
-        priority,
-        status,
-        // With the project module off the row is absent and the link is left untouched.
-        ...(projectOn ? { project_id: projectId || null, project_column_id: projectId ? effectiveColumn || null : null } : {}),
-        attachment_ids: files.map((file) => file.id),
-      });
+      await api.updateTask(task.id, patch);
       toast.success(t("project.taskDetail.saved"));
       void queryClient.invalidateQueries({ queryKey: ["project-cards"] });
       void queryClient.invalidateQueries({ queryKey: ["my-tasks"] });
@@ -202,6 +210,7 @@ function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void
               onChange={(e) => {
                 setProjectId(e.target.value);
                 setColumnId("");
+                setColumnTouched(true);
               }}
             >
               <option value="">{t("project.task.noProject")}</option>
@@ -218,7 +227,14 @@ function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void
               <NativeSelect
                 value={effectiveColumn}
                 disabled={!canEdit || !columnReady}
-                onChange={(e) => setColumnId(e.target.value)}
+                onChange={(e) => {
+                  const next = e.target.value;
+                  setColumnId(next);
+                  setColumnTouched(true);
+                  // A bound column decides the status at once, so the sheet shows what will be saved.
+                  const bound = columns.find((c) => c.id === next)?.status_key;
+                  if (bound && (bound === "todo" || bound === "doing" || bound === "done")) setStatus(bound);
+                }}
               >
                 {columns.map((c) => (
                   <option key={c.id} value={c.id}>

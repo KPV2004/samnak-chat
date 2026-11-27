@@ -276,4 +276,108 @@ describe("project board", () => {
     fireEvent.keyDown(card, { key: " " });
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
+
+  it("changes status from the task sheet without sending the old column (B2)", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({
+      route: "/projects/p1?tab=board&task=t1",
+      routes: routes({ "PATCH /api/v1/task/items/t1": () => ({ ...cardA, status: "done" }) }),
+    });
+
+    const status = await screen.findByRole("combobox", { name: "Status" });
+    await user.selectOptions(status, "done");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1));
+    const body = app.called("PATCH /api/v1/task/items/t1")[0]!.body as Record<string, unknown>;
+    expect(body.status).toBe("done");
+    expect(body).not.toHaveProperty("project_id");
+    expect(body).not.toHaveProperty("project_column_id");
+  });
+
+  it("binds a column to a status from its menu", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({
+      route: "/projects/p1?tab=board",
+      routes: routes({
+        "PATCH /api/v1/project/projects/p1/columns/c2": () => ({ ...doing, status_key: "doing" }),
+      }),
+    });
+
+    const menus = await screen.findAllByRole("button", { name: "Column options" });
+    await user.click(menus[1]!);
+    await user.click(await screen.findByRole("menuitem", { name: "Linked status" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Linked status" }), "doing");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(app.called("PATCH /api/v1/project/projects/p1/columns/c2")).toHaveLength(1));
+    expect(app.called("PATCH /api/v1/project/projects/p1/columns/c2")[0]!.body).toEqual({ status_key: "doing" });
+  });
+
+  it("shows the new status after moving a card into a bound column", async () => {
+    const user = userEvent.setup();
+    let moved = false;
+    const app = renderApp({
+      route: "/projects/p1?tab=board",
+      routes: routes({
+        "GET /api/v1/project/projects/p1": () => ({
+          project,
+          columns: [todo, { ...doing, status_key: "doing" }],
+        }),
+        "GET /api/v1/task/items": (_body, url) => {
+          const column = new URL(url, "http://x").searchParams.get("project_column_id");
+          if (column === "c2") return { items: moved ? [{ ...cardA, project_column_id: "c2", project_position: 0, status: "doing" }] : [], next_cursor: null };
+          return { items: moved ? [] : [cardA, cardB], next_cursor: null };
+        },
+        "POST /api/v1/task/items/t1/move": () => {
+          moved = true;
+          return { ...cardA, project_column_id: "c2", project_position: 0, status: "doing" };
+        },
+      }),
+    });
+
+    const card = await screen.findByRole("button", { name: "First card" });
+    card.focus();
+    fireEvent.keyDown(card, { key: " " });
+    const dialog = await screen.findByRole("dialog");
+    await user.selectOptions(within(dialog).getByLabelText("Column"), "c2");
+    expect(within(dialog).getByText(/This column is linked to “Doing”/)).toBeInTheDocument();
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    expect(await screen.findByText("Doing")).toBeInTheDocument();
+    expect(app.called("POST /api/v1/task/items/t1/move")).toHaveLength(1);
+  });
+
+  it("moves the card to the bound column after a status change in the task sheet", async () => {
+    const user = userEvent.setup();
+    let moved = false;
+    const app = renderApp({
+      route: "/projects/p1?tab=board&task=t1",
+      routes: routes({
+        "GET /api/v1/project/projects/p1": () => ({
+          project,
+          columns: [todo, { ...doing, status_key: "doing" }],
+        }),
+        "GET /api/v1/task/items": (_body, url) => {
+          const column = new URL(url, "http://x").searchParams.get("project_column_id");
+          if (column === "c2") return { items: moved ? [{ ...cardA, project_column_id: "c2", project_position: 0, status: "doing" }] : [], next_cursor: null };
+          return { items: moved ? [] : [cardA], next_cursor: null };
+        },
+        "GET /api/v1/task/items/t1": () => cardA,
+        "PATCH /api/v1/task/items/t1": () => {
+          moved = true;
+          return { ...cardA, project_column_id: "c2", project_position: 0, status: "doing" };
+        },
+      }),
+    });
+
+    await user.selectOptions(await screen.findByRole("combobox", { name: "Status" }), "doing");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    const done = await screen.findByRole("region", { name: "In progress" });
+    expect(await within(done).findByRole("button", { name: "First card" })).toBeInTheDocument();
+    expect(within(done).getByText("Doing")).toBeInTheDocument();
+    expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1);
+  });
 });
