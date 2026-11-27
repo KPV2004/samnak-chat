@@ -146,4 +146,43 @@ describe("project board", () => {
     fireEvent.keyDown(second, { key: "ArrowUp" });
     expect(document.activeElement).toBe(first);
   });
+
+  it("links an existing task to a project and its first column (P-6)", async () => {
+    const user = userEvent.setup();
+    const loose = { ...cardA, project_id: null, project_column_id: null, project_position: null };
+    const app = renderApp({
+      route: "/projects/p1?tab=board&task=t1",
+      routes: routes({
+        "GET /api/v1/task/items/t1": () => loose,
+        "PATCH /api/v1/task/items/t1": () => ({ ...loose, project_id: "p1", project_column_id: "c1", project_position: 0 }),
+      }),
+    });
+
+    const projectSelect = await screen.findByLabelText("Project");
+    await screen.findByRole("option", { name: "Website" });
+    await user.selectOptions(projectSelect, "p1");
+    // The first column of the chosen project is the default.
+    expect(await screen.findByLabelText("Column")).toHaveValue("c1");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1));
+    expect(app.called("PATCH /api/v1/task/items/t1")[0]!.body).toMatchObject({ project_id: "p1", project_column_id: "c1" });
+  });
+
+  it("unlinks a task from its project by clearing both fields (P-6)", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({
+      route: "/projects/p1?tab=board&task=t1",
+      routes: routes({ "PATCH /api/v1/task/items/t1": () => ({ ...cardA, project_id: null, project_column_id: null }) }),
+    });
+
+    const projectSelect = await screen.findByLabelText("Project");
+    await screen.findByRole("option", { name: "Website" });
+    expect(projectSelect).toHaveValue("p1");
+    await user.selectOptions(projectSelect, "");
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1));
+    expect(app.called("PATCH /api/v1/task/items/t1")[0]!.body).toMatchObject({ project_id: null, project_column_id: null });
+  });
 });

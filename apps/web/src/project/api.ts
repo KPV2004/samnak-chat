@@ -15,23 +15,23 @@ export function useTaskApiForBoard() {
   return useMemo(() => createTaskApi(session.client), [session]);
 }
 
-export function useProjects() {
+export function useProjects(enabled = true) {
   const api = useProjectApi();
   const { workspaceId } = useSessionState();
   return useQuery<Project[]>({
     queryKey: ["projects", workspaceId],
-    enabled: workspaceId !== null,
+    enabled: enabled && workspaceId !== null,
     queryFn: async () => (await api.listProjects()).items,
   });
 }
 
 /** One board with its columns; the project and column writes invalidate this key. */
-export function useBoard(projectId: string | undefined) {
+export function useBoard(projectId: string | undefined, enabled = true) {
   const api = useProjectApi();
   const { workspaceId } = useSessionState();
   return useQuery<Board>({
     queryKey: ["project", workspaceId, projectId],
-    enabled: workspaceId !== null && Boolean(projectId),
+    enabled: enabled && workspaceId !== null && Boolean(projectId),
     queryFn: () => api.getProject(projectId!),
   });
 }

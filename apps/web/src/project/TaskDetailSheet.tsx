@@ -14,9 +14,10 @@ import { FormError } from "../components/FormError";
 import { useT } from "../i18n/useT";
 import { errorKey } from "../lib/errors";
 import { useChat } from "../state/chat";
+import { useModuleEnabled } from "../modules";
 import { useMe, useWorkspaces } from "../state/queries";
 import { taskStatusTones } from "../task/format";
-import { useTaskApiForBoard } from "./api";
+import { useBoard, useProjects, useTaskApiForBoard } from "./api";
 
 const statuses: TaskStatus[] = ["todo", "doing", "done"];
 const priorities: TaskPriority[] = ["low", "normal", "high"];
@@ -71,12 +72,15 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const chat = useChat();
   const me = useMe().data?.id;
   const { current } = useWorkspaces();
+  const projectOn = useModuleEnabled("project");
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [assigneeId, setAssigneeId] = useState(task.assignee_id ?? "");
   const [due, setDue] = useState(task.due_at ? task.due_at.slice(0, 10) : "");
   const [priority, setPriority] = useState<TaskPriority>(task.priority);
   const [status, setStatus] = useState<TaskStatus>(task.status);
+  const [projectId, setProjectId] = useState(task.project_id ?? "");
+  const [columnId, setColumnId] = useState(task.project_column_id ?? "");
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
@@ -88,6 +92,13 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   });
 
   const canEdit = task.creator_id === me || task.assignee_id === me || current?.role === "owner" || current?.role === "admin";
+  // Linking an existing task (P-6) picks a project and one of its columns; the first column is
+  // the default until the reader chooses another. No project clears both fields.
+  const projects = useProjects(projectOn);
+  const linkedBoard = useBoard(projectId || undefined, projectOn);
+  const columns = linkedBoard.data?.columns ?? [];
+  const effectiveColumn = columnId || columns[0]?.id || "";
+  const columnReady = projectId === "" || columns.length > 0;
 
   async function save() {
     setSaving(true);
@@ -100,9 +111,13 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
         due_at: due ? new Date(`${due}T00:00:00Z`).toISOString() : null,
         priority,
         status,
+        // With the project module off the row is absent and the link is left untouched.
+        ...(projectOn ? { project_id: projectId || null, project_column_id: projectId ? effectiveColumn || null : null } : {}),
       });
       toast.success(t("project.taskDetail.saved"));
       void queryClient.invalidateQueries({ queryKey: ["project-cards"] });
+      void queryClient.invalidateQueries({ queryKey: ["my-tasks"] });
+      void queryClient.invalidateQueries({ queryKey: ["task", task.id] });
       onClose();
     } catch (err) {
       setFailed(t(errorKey(err)));
@@ -170,18 +185,54 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
             ))}
           </NativeSelect>
         </label>
-        {task.project_id && (
-          <div className="grid gap-1 text-sm">
-            <span>{t("project.title")}</span>
-            <Button asChild variant="link" className="h-auto justify-start px-0">
-              <Link to={`/projects/${task.project_id}`}>{t("project.open")}</Link>
-            </Button>
-          </div>
-        )}
       </div>
+      {projectOn && (
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="grid gap-1 text-sm">
+            <span>{t("project.task.project")}</span>
+            <NativeSelect
+              value={projectId}
+              disabled={!canEdit}
+              onChange={(e) => {
+                setProjectId(e.target.value);
+                setColumnId("");
+              }}
+            >
+              <option value="">{t("project.task.noProject")}</option>
+              {(projects.data ?? []).map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </NativeSelect>
+          </label>
+          {projectId !== "" && (
+            <label className="grid gap-1 text-sm">
+              <span>{t("project.task.column")}</span>
+              <NativeSelect
+                value={effectiveColumn}
+                disabled={!canEdit || !columnReady}
+                onChange={(e) => setColumnId(e.target.value)}
+              >
+                {columns.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
+              {!columnReady && <span className="text-xs text-muted-foreground">{t("loading")}</span>}
+            </label>
+          )}
+        </div>
+      )}
+      {projectOn && projectId !== "" && (
+        <Button asChild variant="link" className="h-auto w-fit justify-start px-0">
+          <Link to={`/projects/${projectId}`}>{t("project.open")}</Link>
+        </Button>
+      )}
       <p className="m-0 text-xs text-muted-foreground">{t("project.taskDetail.files")}</p>
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!canEdit || saving} onClick={() => void save()}>
+        <Button type="button" disabled={!canEdit || saving || !columnReady} onClick={() => void save()}>
           {t("project.taskDetail.save")}
         </Button>
         {task.message_id ? (
