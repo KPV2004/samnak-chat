@@ -1,12 +1,13 @@
 import {
   DndContext,
+  KeyboardSensor,
   PointerSensor,
   useDroppable,
   useSensor,
   useSensors,
   type DragEndEvent,
 } from "@dnd-kit/core";
-import { SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
+import { SortableContext, sortableKeyboardCoordinates, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import type { Board, Column, Task, TaskPage } from "@samnak/core";
 import { useQueryClient } from "@tanstack/react-query";
@@ -79,7 +80,11 @@ export function ProjectBoard({ board, tasks, canManage, onOpenTask, onNewTask }:
   }
   for (const list of byColumn.values()) list.sort(byPosition);
 
-  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }));
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    // The drag handle is a real button, so Space/arrows move a card without the pointer.
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
   const titleOf = (id: string | number) => tasks.find((x) => x.id === String(id))?.title ?? "";
   const columnOf = (id: string | number) => {
     const task = tasks.find((x) => x.id === String(id));
@@ -114,9 +119,8 @@ export function ProjectBoard({ board, tasks, canManage, onOpenTask, onNewTask }:
       ? overId.slice(4)
       : tasks.find((x) => x.id === overId)?.project_column_id ?? task.project_column_id;
     if (!targetColumn) return;
-    const list = (byColumn.get(targetColumn) ?? []).filter((x) => x.id !== task.id);
-    const index = overId.startsWith("col:") ? list.length : Math.max(0, list.findIndex((x) => x.id === overId));
-    void move(task, targetColumn, index);
+    const original = byColumn.get(targetColumn) ?? [];
+    void move(task, targetColumn, cardDropIndex(original, task.id, overId));
   }
 
   async function reorderColumns(column: Column, delta: -1 | 1) {
@@ -275,7 +279,10 @@ export function ProjectBoard({ board, tasks, canManage, onOpenTask, onNewTask }:
         <MoveDialog
           task={moving}
           columns={columns}
-          counts={Object.fromEntries(columns.map((c) => [c.id, byColumn.get(c.id)?.length ?? 0]))}
+          // The moving card is not one of the slots it can be placed into.
+          counts={Object.fromEntries(
+            columns.map((c) => [c.id, (byColumn.get(c.id) ?? []).filter((x) => x.id !== moving.id).length]),
+          )}
           onClose={() => setMoving(null)}
           onMove={(columnId, position) => {
             void move(moving, columnId, position);
@@ -307,6 +314,21 @@ export function ProjectBoard({ board, tasks, canManage, onOpenTask, onNewTask }:
 
 function byPosition(a: Task, b: Task) {
   return (a.project_position ?? 0) - (b.project_position ?? 0);
+}
+
+/**
+ * Where a dragged card lands: the index in the target column after removing the card itself.
+ * Dropping onto a card places the moving card after it when dragging down the same column,
+ * and before it when dragging up or across columns.
+ */
+export function cardDropIndex(original: Task[], taskId: string, overId: string): number {
+  const filtered = original.filter((x) => x.id !== taskId);
+  if (overId.startsWith("col:")) return filtered.length;
+  const from = original.findIndex((x) => x.id === taskId);
+  const overAt = original.findIndex((x) => x.id === overId);
+  const at = filtered.findIndex((x) => x.id === overId);
+  if (at < 0) return filtered.length;
+  return from !== -1 && overAt !== -1 && from < overAt ? at + 1 : at;
 }
 
 /** The cards after moving `task` into `columnId` at `position`, with positions renumbered. */
@@ -485,13 +507,8 @@ function BoardCard({
             className="relative z-10 -ml-2 -mt-2 shrink-0 cursor-grab text-muted-foreground"
             aria-label={t("project.card.drag")}
             {...sortable.attributes}
-            aria-describedby={undefined}
             aria-roledescription={t("project.dnd.role")}
             {...sortable.listeners}
-            // Dragging is a pointer extra: the menu and keyboard path is the accessible one, so the
-            // handle stays out of the tab order and out of the accessibility tree.
-            tabIndex={-1}
-            aria-hidden="true"
           >
             <GripVertical aria-hidden="true" />
           </Button>
@@ -665,7 +682,7 @@ function ColumnDialog({
         <form onSubmit={submit} noValidate className="grid gap-4">
           <label className="grid gap-1 text-sm">
             <span>{t("project.column.name")}</span>
-            <Input autoFocus value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+            <Input autoFocus value={name} maxLength={60} onChange={(e) => setName(e.target.value)} />
           </label>
           <FormError message={failed} />
           <DialogFooter>

@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { chatRoutes, renderApp, type Routes } from "../test-utils";
+import { cardDropIndex } from "./Board";
 
 const meta = { "GET /api/v1/meta": () => ({ name: "samnak-chat", version: "x", modules: ["project", "task"] }) };
 
@@ -93,6 +94,8 @@ describe("project board", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Move to…")).toBeInTheDocument();
+    // The moving card itself is not a slot: two cards in To do leave two places (before/after).
+    expect(within(within(dialog).getByLabelText("Position")).getAllByRole("option")).toHaveLength(2);
     await user.selectOptions(within(dialog).getByLabelText("Column"), "c2");
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
@@ -184,5 +187,17 @@ describe("project board", () => {
 
     await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1));
     expect(app.called("PATCH /api/v1/task/items/t1")[0]!.body).toMatchObject({ project_id: null, project_column_id: null });
+  });
+
+  it("computes the drop index for a downward drag inside the same column (F1)", () => {
+    const third = task("t3", "Third card", "c1", 2);
+    // Onto the next card while dragging down: after it, not at its old filtered index.
+    expect(cardDropIndex([cardA, cardB, third], "t1", "t2")).toBe(1);
+    // Onto a card above: before it.
+    expect(cardDropIndex([cardA, cardB, third], "t3", "t2")).toBe(1);
+    // Onto the column itself: at the end.
+    expect(cardDropIndex([cardA, cardB, third], "t1", "col:c1")).toBe(2);
+    // Across columns the other card keeps its place, so the moving card goes before it.
+    expect(cardDropIndex([cardB, third], "t1", "t2")).toBe(0);
   });
 });
