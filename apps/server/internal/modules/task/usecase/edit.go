@@ -26,6 +26,9 @@ func (s *Service) Update(ctx context.Context, p app.Principal, id string, patch 
 		if !t.CanEdit(p) {
 			return fmt.Errorf("only the creator, the assignee or an admin can edit this task: %w", app.ErrForbidden)
 		}
+		if err := s.checkBoard(ctx, p.WorkspaceID, t, patch); err != nil {
+			return err
+		}
 		// A new assignee must be a member who can read the channel; an
 		// assignee nobody changed is left alone even if they have left since.
 		if patch.AssigneeSet && patch.AssigneeID != "" && patch.AssigneeID != t.AssigneeID {
@@ -67,4 +70,35 @@ func (s *Service) publishEdit(ctx context.Context, p app.Principal, t domain.Tas
 		return s.publish(func(ev Events) error { return ev.Updated(ctx, t) })
 	}
 	return nil
+}
+
+// checkBoard validates a board move against the project module. A project or
+// column that is not in the workspace is reported as not found, so a hidden
+// board looks like a missing one (P-6). Without the project module any board
+// reference is refused.
+func (s *Service) checkBoard(ctx context.Context, workspaceID string, t domain.Task, patch domain.Patch) error {
+	projectID := t.ProjectID
+	if patch.ProjectSet {
+		projectID = patch.ProjectID
+	}
+	columnID := t.ProjectColumnID
+	if patch.ColumnSet {
+		columnID = patch.ColumnID
+	}
+	if projectID == "" && columnID == "" {
+		return nil
+	}
+	if s.d.Boards == nil {
+		return fmt.Errorf("projects are not available: %w", app.ErrInvalid)
+	}
+	if projectID == "" {
+		return fmt.Errorf("a column needs a project: %w", app.ErrInvalid)
+	}
+	if err := s.d.Boards.Project(ctx, workspaceID, projectID); err != nil {
+		return err
+	}
+	if columnID == "" {
+		return nil
+	}
+	return s.d.Boards.Column(ctx, workspaceID, projectID, columnID)
 }

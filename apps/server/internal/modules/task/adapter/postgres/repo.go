@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
@@ -66,6 +67,21 @@ func str(u *uuid.UUID) string {
 	return u.String()
 }
 
+func posPtr(v pgtype.Int4) *int {
+	if !v.Valid {
+		return nil
+	}
+	n := int(v.Int32)
+	return &n
+}
+
+func posInt(v *int) pgtype.Int4 {
+	if v == nil {
+		return pgtype.Int4{}
+	}
+	return pgtype.Int4{Int32: int32(*v), Valid: true}
+}
+
 func utc(t *time.Time) *time.Time {
 	if t == nil {
 		return nil
@@ -90,6 +106,7 @@ func toDomain(row gen.TaskItem) domain.Task {
 		SourceMessageID: str(row.SourceMessageID), MessageID: str(row.MessageID),
 		Title: row.Title, Description: row.Description, CreatorID: row.CreatorID.String(), AssigneeID: str(row.AssigneeID),
 		DueAt: utc(row.DueAt), Priority: domain.Priority(row.Priority), Status: domain.Status(row.Status),
+		ProjectID: str(row.ProjectID), ProjectColumnID: str(row.ProjectColumnID), ProjectPosition: posPtr(row.ProjectPosition),
 		DueSoonSentAt: utc(row.DueSoonSentAt), OverdueSentAt: utc(row.OverdueSentAt),
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}
@@ -118,6 +135,13 @@ func (r *Repo) Insert(ctx context.Context, t domain.Task) (domain.Task, error) {
 	if p.AssigneeID, err = optID(t.AssigneeID); err != nil {
 		return domain.Task{}, err
 	}
+	if p.ProjectID, err = optID(t.ProjectID); err != nil {
+		return domain.Task{}, err
+	}
+	if p.ProjectColumnID, err = optID(t.ProjectColumnID); err != nil {
+		return domain.Task{}, err
+	}
+	p.ProjectPosition = posInt(t.ProjectPosition)
 	row, err := q.InsertTask(ctx, p)
 	if err != nil {
 		return domain.Task{}, wrap(err, "insert task")
@@ -176,6 +200,13 @@ func (r *Repo) Update(ctx context.Context, t domain.Task) (domain.Task, error) {
 	if p.AssigneeID, err = optID(t.AssigneeID); err != nil {
 		return domain.Task{}, err
 	}
+	if p.ProjectID, err = optID(t.ProjectID); err != nil {
+		return domain.Task{}, err
+	}
+	if p.ProjectColumnID, err = optID(t.ProjectColumnID); err != nil {
+		return domain.Task{}, err
+	}
+	p.ProjectPosition = posInt(t.ProjectPosition)
 	row, err := q.UpdateTask(ctx, p)
 	if err != nil {
 		return domain.Task{}, wrap(err, "update task")

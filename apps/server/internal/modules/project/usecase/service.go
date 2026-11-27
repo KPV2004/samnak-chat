@@ -1,0 +1,97 @@
+package usecase
+
+import (
+	"context"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project/domain"
+)
+
+// Deps are the ports a Service needs. Events may be nil in tests.
+type Deps struct {
+	Repo  Repository
+	Log   *slog.Logger
+	Now   func() time.Time
+	Roles Permissions
+	Cards Cards
+}
+
+// Service holds the project board flows. Every method takes the Principal and
+// reads the workspace from it only.
+type Service struct {
+	d Deps
+}
+
+// New builds a Service.
+func New(d Deps) *Service {
+	if d.Log == nil {
+		d.Log = slog.Default()
+	}
+	if d.Now == nil {
+		d.Now = time.Now
+	}
+	return &Service{d: d}
+}
+
+func (s *Service) clock() time.Time { return s.d.Now().UTC().Truncate(time.Microsecond) }
+
+func newID() string { return uuid.Must(uuid.NewV7()).String() }
+
+func validID(v string) bool {
+	_, err := uuid.Parse(v)
+	return err == nil
+}
+
+func invalid(format string, args ...any) error {
+	return fmt.Errorf(format+": %w", append(args, app.ErrInvalid)...)
+}
+
+func notFound(what, id string) error {
+	return fmt.Errorf("%s %q: %w", what, id, app.ErrNotFound)
+}
+
+// canCreate reports whether the caller may create a project: everyone but a
+// guest (SRS P-8).
+func (s *Service) canCreate(p app.Principal) bool { return p.Role != app.RoleGuest }
+
+// canManage reports whether the caller may change a project: the workspace
+// owner or admin, or the project's creator (SRS P-8).
+func (s *Service) canManage(p app.Principal, proj domain.Project) bool {
+	if p.Role == app.RoleOwner || p.Role == app.RoleAdmin {
+		return true
+	}
+	return proj.CreatedBy != "" && proj.CreatedBy == p.UserID
+}
+
+// live returns the project when it exists, is not archived and the caller may
+// manage it, else the matching contract error.
+func (s *Service) managed(ctx context.Context, p app.Principal, id string) (domain.Project, error) {
+	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)
+	if err != nil {
+		return domain.Project{}, err
+	}
+	if proj.ArchivedAt != nil {
+		return domain.Project{}, notFound("project", id)
+	}
+	if !s.canManage(p, proj) {
+		return domain.Project{}, fmt.Errorf("project %q: %w", id, app.ErrForbidden)
+	}
+	return proj, nil
+}
+
+// readable returns the project when it exists and is not archived.
+func (s *Service) readable(ctx context.Context, p app.Principal, id string) (domain.Project, error) {
+	proj, err := s.d.Repo.GetProject(ctx, p.WorkspaceID, id)
+	if err != nil {
+		return domain.Project{}, err
+	}
+	if proj.ArchivedAt != nil {
+		return domain.Project{}, notFound("project", id)
+	}
+	return proj, nil
+}

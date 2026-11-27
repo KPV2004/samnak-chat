@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 type TaskItem struct {
@@ -27,4 +28,7 @@ type TaskItem struct {
 	OverdueSentAt   *time.Time
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
+	ProjectID       *uuid.UUID
+	ProjectColumnID *uuid.UUID
+	ProjectPosition pgtype.Int4
 }

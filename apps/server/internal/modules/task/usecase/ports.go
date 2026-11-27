@@ -58,6 +58,14 @@ type Repository interface {
 	ClaimOverdue(ctx context.Context, now time.Time, batch int) ([]Due, error)
 }
 
+// Boards answers whether a board and a column exist, from the project module.
+// A missing provider accepts no board reference, so a card cannot point at a
+// board the server cannot check.
+type Boards interface {
+	Project(ctx context.Context, workspaceID, projectID string) error
+	Column(ctx context.Context, workspaceID, projectID, columnID string) error
+}
+
 // Channels answers channel visibility with chat's rules. A missing provider
 // answers false for everyone.
 type Channels interface {

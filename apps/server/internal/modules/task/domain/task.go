@@ -59,6 +59,11 @@ type Task struct {
 	DueAt       *time.Time
 	Priority    Priority
 	Status      Status
+	// ProjectID, ProjectColumnID and ProjectPosition place the task on a board
+	// (P-4..P-6). Empty and nil mean not on a board.
+	ProjectID       string
+	ProjectColumnID string
+	ProjectPosition *int
 	// DueSoonSentAt and OverdueSentAt mark that the due scan already
 	// announced this due date (TASK-06). Changing DueAt clears both.
 	DueSoonSentAt *time.Time
@@ -151,6 +156,14 @@ type Patch struct {
 	AssigneeID  string
 	DueSet      bool
 	DueAt       *time.Time
+	// ProjectSet clears or sets the board; ColumnSet moves the card;
+	// PositionSet changes its place in the column.
+	ProjectSet  bool
+	ProjectID   string
+	ColumnSet   bool
+	ColumnID    string
+	PositionSet bool
+	Position    *int
 }
 
 // Outcome says which events an edit calls for.
@@ -217,6 +230,22 @@ func (t *Task) Apply(p Patch, now time.Time) (Outcome, error) {
 		}
 		next.AssigneeID = p.AssigneeID
 	}
+	if p.ProjectSet && p.ProjectID != next.ProjectID {
+		next.ProjectID, next.ProjectColumnID, next.ProjectPosition = p.ProjectID, "", nil
+		out.Updated = true
+	}
+	if p.ColumnSet && p.ColumnID != next.ProjectColumnID {
+		next.ProjectColumnID = p.ColumnID
+		out.Updated = true
+	}
+	if p.PositionSet && !samePos(p.Position, next.ProjectPosition) {
+		next.ProjectPosition = nil
+		if p.Position != nil {
+			v := *p.Position
+			next.ProjectPosition = &v
+		}
+		out.Updated = true
+	}
 	if p.DueSet && !sameTime(p.DueAt, next.DueAt) {
 		next.DueAt = nil
 		if p.DueAt != nil {
@@ -258,4 +287,11 @@ func ParseCommand(args string) (title, assigneeID string, err error) {
 		return "", "", err
 	}
 	return title, assigneeID, nil
+}
+
+func samePos(a, b *int) bool {
+	if a == nil || b == nil {
+		return a == nil && b == nil
+	}
+	return *a == *b
 }

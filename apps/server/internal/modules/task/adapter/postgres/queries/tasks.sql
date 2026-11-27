@@ -1,6 +1,6 @@
 -- name: InsertTask :one
-INSERT INTO task_items (id, workspace_id, channel_id, source_message_id, title, description, creator_id, assignee_id, due_at, priority, status, created_at, updated_at)
-VALUES (@id, @workspace_id, @channel_id, @source_message_id, @title, @description, @creator_id, @assignee_id, @due_at, @priority, @status, @created_at, @updated_at)
+INSERT INTO task_items (id, workspace_id, channel_id, source_message_id, title, description, creator_id, assignee_id, due_at, priority, status, project_id, project_column_id, project_position, created_at, updated_at)
+VALUES (@id, @workspace_id, @channel_id, @source_message_id, @title, @description, @creator_id, @assignee_id, @due_at, @priority, @status, @project_id, @project_column_id, @project_position, @created_at, @updated_at)
 RETURNING *;
 
 -- name: GetTask :one
@@ -13,7 +13,8 @@ SELECT * FROM task_items WHERE id = @id AND workspace_id = @workspace_id FOR UPD
 UPDATE task_items
 SET title = @title, description = @description, assignee_id = @assignee_id, due_at = @due_at,
     priority = @priority, status = @status, due_soon_sent_at = @due_soon_sent_at,
-    overdue_sent_at = @overdue_sent_at, updated_at = @updated_at
+    overdue_sent_at = @overdue_sent_at, project_id = @project_id,
+    project_column_id = @project_column_id, project_position = @project_position, updated_at = @updated_at
 WHERE id = @id AND workspace_id = @workspace_id
 RETURNING *;
 

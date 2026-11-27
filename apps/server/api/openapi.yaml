@@ -438,6 +438,19 @@ components:
         - data
         - created_at
       type: object
+    Board:
+      additionalProperties: false
+      properties:
+        columns:
+          items:
+            $ref: "#/components/schemas/Column"
+          type: array
+        project:
+          $ref: "#/components/schemas/Project"
+      required:
+        - project
+        - columns
+      type: object
     Channel:
       additionalProperties: false
       properties:
@@ -530,6 +543,43 @@ components:
         - avatar_url
         - joined_at
       type: object
+    Column:
+      additionalProperties: false
+      properties:
+        created_at:
+          format: date-time
+          type: string
+        id:
+          type: string
+        name:
+          type: string
+        position:
+          format: int64
+          type: integer
+        project_id:
+          type: string
+        status_key:
+          type:
+            - string
+            - "null"
+      required:
+        - id
+        - project_id
+        - name
+        - position
+        - status_key
+        - created_at
+      type: object
+    ColumnRequest:
+      additionalProperties: false
+      properties:
+        name:
+          maxLength: 60
+          minLength: 1
+          type: string
+      required:
+        - name
+      type: object
     CommandInfo:
       additionalProperties: false
       properties:
@@ -610,6 +660,37 @@ components:
           type: string
       required:
         - role
+      type: object
+    CreateRequest:
+      additionalProperties: false
+      properties:
+        columns:
+          description: Column names; defaults to To do, In progress, Done
+          items:
+            maxLength: 12
+            type: string
+          type:
+            - array
+            - "null"
+        description:
+          maxLength: 4000
+          type: string
+        due_at:
+          format: date-time
+          type: string
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        status:
+          description: Defaults to active
+          enum:
+            - active
+            - in_progress
+            - completed
+          type: string
+      required:
+        - name
       type: object
     CreateTaskRequest:
       additionalProperties: false
@@ -1552,6 +1633,16 @@ components:
       properties:
         items:
           items:
+            $ref: "#/components/schemas/Project"
+          type: array
+      required:
+        - items
+      type: object
+    ListOutputBody1:
+      additionalProperties: false
+      properties:
+        items:
+          items:
             $ref: "#/components/schemas/Workspace"
           type: array
       required:
@@ -1888,6 +1979,83 @@ components:
         - headers
         - expires_at
       type: object
+    Project:
+      additionalProperties: false
+      properties:
+        archived_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        created_at:
+          format: date-time
+          type: string
+        created_by:
+          type: string
+        description:
+          type: string
+        due_at:
+          format: date-time
+          type:
+            - string
+            - "null"
+        id:
+          type: string
+        name:
+          type: string
+        status:
+          type: string
+        updated_at:
+          format: date-time
+          type: string
+        workspace_id:
+          type: string
+      required:
+        - id
+        - workspace_id
+        - name
+        - description
+        - status
+        - due_at
+        - created_by
+        - created_at
+        - updated_at
+        - archived_at
+      type: object
+    Project-delete-columnResponse:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/Column"
+          type: array
+      required:
+        - items
+      type: object
+    Project-reorder-columnsRequest:
+      additionalProperties: false
+      properties:
+        column_ids:
+          items:
+            type: string
+          maxItems: 50
+          minItems: 1
+          type:
+            - array
+            - "null"
+      required:
+        - column_ids
+      type: object
+    Project-reorder-columnsResponse:
+      additionalProperties: false
+      properties:
+        items:
+          items:
+            $ref: "#/components/schemas/Column"
+          type: array
+      required:
+        - items
+      type: object
     Reaction:
       additionalProperties: false
       properties:
@@ -2190,6 +2358,26 @@ components:
             - deactivated
           type: string
       type: object
+    UpdateRequest:
+      additionalProperties: false
+      properties:
+        description:
+          maxLength: 4000
+          type: string
+        due_at:
+          format: date-time
+          type: string
+        name:
+          maxLength: 100
+          minLength: 1
+          type: string
+        status:
+          enum:
+            - active
+            - in_progress
+            - completed
+          type: string
+      type: object
     UpdateTaskRequest:
       additionalProperties: false
       properties:
@@ -2214,6 +2402,26 @@ components:
             - normal
             - high
           type: string
+        project_column_id:
+          description: The column the card sits in; must be on project_id
+          maxLength: 36
+          type:
+            - string
+            - "null"
+        project_id:
+          description: The board the card belongs to; null removes it from the board
+          maxLength: 36
+          type:
+            - string
+            - "null"
+        project_position:
+          description: 0-based place in the column
+          format: int64
+          maximum: 100000
+          minimum: 0
+          type:
+            - integer
+            - "null"
         status:
           enum:
             - todo
@@ -4327,6 +4535,297 @@ paths:
       summary: The number of unread notifications in this workspace
       tags:
         - notify
+  /project/projects:
+    get:
+      operationId: project-list
+      parameters:
+        - description: Filter by status
+          explode: false
+          in: query
+          name: status
+          schema:
+            description: Filter by status
+            enum:
+              - active
+              - in_progress
+              - completed
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ListOutputBody"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: List the workspace's boards
+      tags:
+        - project
+    post:
+      operationId: project-create
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Board"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Create a board with its columns
+      tags:
+        - project
+  /project/projects/{id}:
+    delete:
+      operationId: project-archive
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      responses:
+        "204":
+          description: No Content
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: "Archive a board: owner, admin or creator"
+      tags:
+        - project
+    get:
+      operationId: project-get
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Board"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Get a board with its columns
+      tags:
+        - project
+    patch:
+      operationId: project-update
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: "Edit a board: owner, admin or creator"
+      tags:
+        - project
+  /project/projects/{id}/columns:
+    post:
+      operationId: project-create-column
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColumnRequest"
+        required: true
+      responses:
+        "201":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Column"
+          description: Created
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Add a column
+      tags:
+        - project
+    put:
+      operationId: project-reorder-columns
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Project-reorder-columnsRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project-reorder-columnsResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Set the column order
+      tags:
+        - project
+  /project/projects/{id}/columns/{columnID}:
+    delete:
+      operationId: project-delete-column
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+        - in: path
+          name: columnID
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+        - description: Where the cards of the deleted column move; defaults to the first remaining column
+          explode: false
+          in: query
+          name: target_column_id
+          schema:
+            description: Where the cards of the deleted column move; defaults to the first remaining column
+            maxLength: 36
+            type: string
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Project-delete-columnResponse"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Delete a column and move its cards
+      tags:
+        - project
+    patch:
+      operationId: project-update-column
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+        - in: path
+          name: columnID
+          required: true
+          schema:
+            maxLength: 36
+            type: string
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ColumnRequest"
+        required: true
+      responses:
+        "200":
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Column"
+          description: OK
+        default:
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+          description: Error
+      security:
+        - bearer: []
+      summary: Rename a column
+      tags:
+        - project
   /task/items:
     get:
       operationId: task-list-items
@@ -4505,7 +5004,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/ListOutputBody"
+                $ref: "#/components/schemas/ListOutputBody1"
           description: OK
         default:
           content:

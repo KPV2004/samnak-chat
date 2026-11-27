@@ -212,6 +212,11 @@ type UpdateTaskRequest struct {
 	DueAt       nullable[time.Time] `json:"due_at,omitempty" doc:"null clears it; a new date is announced again"`
 	Priority    *string             `json:"priority,omitempty" enum:"low,normal,high"`
 	Status      *string             `json:"status,omitempty" enum:"todo,doing,done"`
+	// Board placement (P-4..P-6). null clears project_id/project_column_id or
+	// project_position; leaving a field out keeps it.
+	ProjectID       nullable[string] `json:"project_id,omitempty" maxLength:"36" doc:"The board the card belongs to; null removes it from the board"`
+	ProjectColumnID nullable[string] `json:"project_column_id,omitempty" maxLength:"36" doc:"The column the card sits in; must be on project_id"`
+	ProjectPosition nullable[int]    `json:"project_position,omitempty" minimum:"0" maximum:"100000" doc:"0-based place in the column"`
 }
 
 type updateInput struct {
@@ -245,6 +250,25 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 		if !b.DueAt.null {
 			due := b.DueAt.value
 			patch.DueAt = &due
+		}
+	}
+	if b.ProjectID.set {
+		patch.ProjectSet = true
+		if !b.ProjectID.null {
+			patch.ProjectID = b.ProjectID.value
+		}
+	}
+	if b.ProjectColumnID.set {
+		patch.ColumnSet = true
+		if !b.ProjectColumnID.null {
+			patch.ColumnID = b.ProjectColumnID.value
+		}
+	}
+	if b.ProjectPosition.set {
+		patch.PositionSet = true
+		if !b.ProjectPosition.null {
+			v := b.ProjectPosition.value
+			patch.Position = &v
 		}
 	}
 	t, err := h.uc.Update(ctx, p, in.ID, patch)

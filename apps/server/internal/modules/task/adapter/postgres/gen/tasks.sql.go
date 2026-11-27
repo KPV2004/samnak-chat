@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
 const claimDueSoon = `-- name: ClaimDueSoon :many
@@ -112,7 +113,7 @@ func (q *Queries) ClaimOverdue(ctx context.Context, arg ClaimOverdueParams) ([]C
 }
 
 const getTask = `-- name: GetTask :one
-SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at FROM task_items WHERE id = $1 AND workspace_id = $2
+SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items WHERE id = $1 AND workspace_id = $2
 `
 
 type GetTaskParams struct {
@@ -140,12 +141,15 @@ func (q *Queries) GetTask(ctx context.Context, arg GetTaskParams) (TaskItem, err
 		&i.OverdueSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.ProjectColumnID,
+		&i.ProjectPosition,
 	)
 	return i, err
 }
 
 const getTaskForUpdate = `-- name: GetTaskForUpdate :one
-SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at FROM task_items WHERE id = $1 AND workspace_id = $2 FOR UPDATE
+SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items WHERE id = $1 AND workspace_id = $2 FOR UPDATE
 `
 
 type GetTaskForUpdateParams struct {
@@ -173,14 +177,17 @@ func (q *Queries) GetTaskForUpdate(ctx context.Context, arg GetTaskForUpdatePara
 		&i.OverdueSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.ProjectColumnID,
+		&i.ProjectPosition,
 	)
 	return i, err
 }
 
 const insertTask = `-- name: InsertTask :one
-INSERT INTO task_items (id, workspace_id, channel_id, source_message_id, title, description, creator_id, assignee_id, due_at, priority, status, created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
-RETURNING id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at
+INSERT INTO task_items (id, workspace_id, channel_id, source_message_id, title, description, creator_id, assignee_id, due_at, priority, status, project_id, project_column_id, project_position, created_at, updated_at)
+VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+RETURNING id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position
 `
 
 type InsertTaskParams struct {
@@ -195,6 +202,9 @@ type InsertTaskParams struct {
 	DueAt           *time.Time
 	Priority        string
 	Status          string
+	ProjectID       *uuid.UUID
+	ProjectColumnID *uuid.UUID
+	ProjectPosition pgtype.Int4
 	CreatedAt       time.Time
 	UpdatedAt       time.Time
 }
@@ -212,6 +222,9 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (TaskIte
 		arg.DueAt,
 		arg.Priority,
 		arg.Status,
+		arg.ProjectID,
+		arg.ProjectColumnID,
+		arg.ProjectPosition,
 		arg.CreatedAt,
 		arg.UpdatedAt,
 	)
@@ -233,12 +246,15 @@ func (q *Queries) InsertTask(ctx context.Context, arg InsertTaskParams) (TaskIte
 		&i.OverdueSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.ProjectColumnID,
+		&i.ProjectPosition,
 	)
 	return i, err
 }
 
 const listTasks = `-- name: ListTasks :many
-SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at FROM task_items
+SELECT id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position FROM task_items
 WHERE workspace_id = $1
   AND ($2::uuid IS NULL OR assignee_id = $2::uuid)
   AND ($3::uuid IS NULL OR creator_id = $3::uuid)
@@ -302,6 +318,9 @@ func (q *Queries) ListTasks(ctx context.Context, arg ListTasksParams) ([]TaskIte
 			&i.OverdueSentAt,
 			&i.CreatedAt,
 			&i.UpdatedAt,
+			&i.ProjectID,
+			&i.ProjectColumnID,
+			&i.ProjectPosition,
 		); err != nil {
 			return nil, err
 		}
@@ -336,23 +355,27 @@ const updateTask = `-- name: UpdateTask :one
 UPDATE task_items
 SET title = $1, description = $2, assignee_id = $3, due_at = $4,
     priority = $5, status = $6, due_soon_sent_at = $7,
-    overdue_sent_at = $8, updated_at = $9
-WHERE id = $10 AND workspace_id = $11
-RETURNING id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at
+    overdue_sent_at = $8, project_id = $9,
+    project_column_id = $10, project_position = $11, updated_at = $12
+WHERE id = $13 AND workspace_id = $14
+RETURNING id, workspace_id, channel_id, source_message_id, message_id, title, description, creator_id, assignee_id, due_at, priority, status, due_soon_sent_at, overdue_sent_at, created_at, updated_at, project_id, project_column_id, project_position
 `
 
 type UpdateTaskParams struct {
-	Title         string
-	Description   string
-	AssigneeID    *uuid.UUID
-	DueAt         *time.Time
-	Priority      string
-	Status        string
-	DueSoonSentAt *time.Time
-	OverdueSentAt *time.Time
-	UpdatedAt     time.Time
-	ID            uuid.UUID
-	WorkspaceID   uuid.UUID
+	Title           string
+	Description     string
+	AssigneeID      *uuid.UUID
+	DueAt           *time.Time
+	Priority        string
+	Status          string
+	DueSoonSentAt   *time.Time
+	OverdueSentAt   *time.Time
+	ProjectID       *uuid.UUID
+	ProjectColumnID *uuid.UUID
+	ProjectPosition pgtype.Int4
+	UpdatedAt       time.Time
+	ID              uuid.UUID
+	WorkspaceID     uuid.UUID
 }
 
 func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (TaskItem, error) {
@@ -365,6 +388,9 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (TaskIte
 		arg.Status,
 		arg.DueSoonSentAt,
 		arg.OverdueSentAt,
+		arg.ProjectID,
+		arg.ProjectColumnID,
+		arg.ProjectPosition,
 		arg.UpdatedAt,
 		arg.ID,
 		arg.WorkspaceID,
@@ -387,6 +413,9 @@ func (q *Queries) UpdateTask(ctx context.Context, arg UpdateTaskParams) (TaskIte
 		&i.OverdueSentAt,
 		&i.CreatedAt,
 		&i.UpdatedAt,
+		&i.ProjectID,
+		&i.ProjectColumnID,
+		&i.ProjectPosition,
 	)
 	return i, err
 }

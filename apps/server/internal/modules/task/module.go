@@ -11,6 +11,7 @@ import (
 
 	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/auth"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project"
 	httpadapter "github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/adapter/http"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/adapter/postgres"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/migrations"
@@ -78,6 +79,9 @@ func (m *Module) Init(d *app.Deps) error {
 		dir = v
 	}
 	deps.Directory = directory{dir}
+	if lookup, ok := app.Lookup[project.ProjectLookup](d.Services); ok {
+		deps.Boards = boards{lookup}
+	}
 	if cards, ok := app.Lookup[app.CardRegistry](d.Services); ok {
 		cards.Register(app.CardKind{Kind: usecase.CardKind, Module: m.Name()})
 		deps.Cards = cards
@@ -194,4 +198,17 @@ func (m *Module) notifyDue(kind usecase.DueKind) app.NotificationRule {
 // dueScan is the task.due_scan job handler. It ignores its args.
 func (m *Module) dueScan(ctx context.Context, _ json.RawMessage) error {
 	return m.uc.DueScan(ctx)
+}
+
+// boards adapts the project module's lookup to the use case port.
+type boards struct{ l project.ProjectLookup }
+
+func (b boards) Project(ctx context.Context, workspaceID, projectID string) error {
+	_, err := b.l.Project(ctx, workspaceID, projectID)
+	return err
+}
+
+func (b boards) Column(ctx context.Context, workspaceID, projectID, columnID string) error {
+	_, err := b.l.Column(ctx, workspaceID, projectID, columnID)
+	return err
 }
