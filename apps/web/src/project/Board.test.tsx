@@ -1,0 +1,149 @@
+import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { chatRoutes, renderApp, type Routes } from "../test-utils";
+
+const meta = { "GET /api/v1/meta": () => ({ name: "samnak-chat", version: "x", modules: ["project", "task"] }) };
+
+const project = {
+  id: "p1",
+  workspace_id: "w1",
+  name: "Website",
+  description: "The company site",
+  status: "active",
+  due_at: null,
+  created_by: "u2",
+  created_at: "2026-01-01T00:00:00Z",
+  updated_at: "2026-01-01T00:00:00Z",
+  archived_at: null,
+};
+
+function column(id: string, name: string, position: number) {
+  return { id, project_id: "p1", name, position, status_key: null, created_at: "2026-01-01T00:00:00Z" };
+}
+
+function task(id: string, title: string, columnId: string, position: number) {
+  return {
+    id,
+    channel_id: "c1",
+    message_id: null,
+    source_message_id: null,
+    title,
+    description: "",
+    creator_id: "u1",
+    assignee_id: "u2",
+    due_at: null,
+    priority: "normal",
+    status: "todo",
+    project_id: "p1",
+    project_column_id: columnId,
+    project_position: position,
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+  };
+}
+
+const todo = column("c1", "To do", 0);
+const doing = column("c2", "In progress", 1);
+const cardA = task("t1", "First card", "c1", 0);
+const cardB = task("t2", "Second card", "c1", 1);
+
+function routes(extra: Routes = {}): Routes {
+  return {
+    ...chatRoutes,
+    ...meta,
+    "GET /api/v1/project/projects": () => ({ items: [project] }),
+    "GET /api/v1/project/projects/p1": () => ({ project, columns: [todo, doing] }),
+    "GET /api/v1/task/items": () => ({ items: [cardA, cardB], next_cursor: "" }),
+    "GET /api/v1/task/items/t1": () => cardA,
+    "POST /api/v1/task/items/t1/move": () => ({ ...cardA, project_column_id: "c2", project_position: 0 }),
+    "POST /api/v1/project/projects/p1/columns": () => column("c3", "Done", 2),
+    "DELETE /api/v1/project/projects/p1/columns/c1": () => ({ items: [doing] }),
+    ...extra,
+  };
+}
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("project board", () => {
+  it("lists the workspace projects from the API and opens one", async () => {
+    const user = userEvent.setup();
+    renderApp({ route: "/projects", routes: routes() });
+
+    await user.click(await screen.findByRole("link", { name: /Website/ }));
+    expect(await screen.findByRole("tab", { name: "Overview" })).toBeInTheDocument();
+  });
+
+  it("draws the columns and their cards in project position order", async () => {
+    renderApp({ route: "/projects/p1?tab=board", routes: routes() });
+
+    expect(await screen.findByRole("region", { name: "To do" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "In progress" })).toBeInTheDocument();
+    const first = screen.getByRole("button", { name: "First card" });
+    const second = screen.getByRole("button", { name: "Second card" });
+    expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("moves a card with the keyboard: Space opens Move to…, and the choice posts the move", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({ route: "/projects/p1?tab=board", routes: routes() });
+    const card = await screen.findByRole("button", { name: "First card" });
+    card.focus();
+    fireEvent.keyDown(card, { key: " " });
+
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Move to…")).toBeInTheDocument();
+    await user.selectOptions(within(dialog).getByLabelText("Column"), "c2");
+    await user.click(within(dialog).getByRole("button", { name: "Move" }));
+
+    await waitFor(() => expect(app.called("POST /api/v1/task/items/t1/move")).toHaveLength(1));
+    expect(app.called("POST /api/v1/task/items/t1/move")[0]!.body).toMatchObject({ column_id: "c2" });
+  });
+
+  it("adds a column through the API", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({ route: "/projects/p1?tab=board", routes: routes() });
+
+    await user.click(await screen.findByRole("button", { name: "Add column" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText("Column name"), "Done");
+    await user.click(within(dialog).getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(app.called("POST /api/v1/project/projects/p1/columns")).toHaveLength(1));
+    expect(app.called("POST /api/v1/project/projects/p1/columns")[0]!.body).toEqual({ name: "Done" });
+  });
+
+  it("has no project route or nav when the module is off", async () => {
+    renderApp({ route: "/projects/p1", routes: { ...routes(), "GET /api/v1/meta": () => ({ name: "samnak-chat", version: "x", modules: ["task"] }) } });
+
+    expect(await screen.findByRole("heading", { name: "Home" })).toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "Overview" })).not.toBeInTheDocument();
+  });
+
+  it("deletes a column and asks where its cards go", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({ route: "/projects/p1?tab=board", routes: routes() });
+
+    const menus = await screen.findAllByRole("button", { name: "Column options" });
+    await user.click(menus[0]!);
+    await user.click(await screen.findByRole("menuitem", { name: "Delete column" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByLabelText("Move its cards to")).toHaveValue("c2");
+    await user.click(within(dialog).getByRole("button", { name: "Delete column" }));
+
+    await waitFor(() =>
+      expect(app.fetch.mock.calls.map((c) => c[0] as string).some((url) => url.includes("/columns/c1?target_column_id=c2"))).toBe(true),
+    );
+  });
+
+  it("moves focus between cards with the arrow keys", async () => {
+    renderApp({ route: "/projects/p1?tab=board", routes: routes() });
+    const first = await screen.findByRole("button", { name: "First card" });
+    const second = screen.getByRole("button", { name: "Second card" });
+    first.focus();
+    fireEvent.keyDown(first, { key: "ArrowDown" });
+    expect(document.activeElement).toBe(second);
+    fireEvent.keyDown(second, { key: "ArrowUp" });
+    expect(document.activeElement).toBe(first);
+  });
+});
