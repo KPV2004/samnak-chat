@@ -23,7 +23,8 @@ export function useProjects(filter: ProjectFilter, enabled = true) {
   return useQuery<Project[]>({
     queryKey: ["projects", workspaceId, filter],
     enabled: enabled && workspaceId !== null,
-    queryFn: async () => (await api.listProjects({ archived: filter === "archived" ? "archived" : "active", with_counts: true })).items,
+    // All means both live and archived cards; Archived narrows to the archived ones (P5 review F1).
+    queryFn: async () => (await api.listProjects({ archived: filter === "archived" ? "archived" : "all", with_counts: true })).items,
   });
 }
 

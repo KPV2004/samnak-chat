@@ -142,7 +142,10 @@ export function ProjectBoard({ board, canManage, onOpenTask, onNewTask }: Props)
     // Only the card's own title takes the board keys; the menu and drag handle keep theirs.
     if (!(e.target as HTMLElement).dataset.cardLink) return;
     if (e.key === " ") {
+      // Read-only (archived) boards keep the link and focus keys, but no move dialog and no
+      // native button activation: Space does nothing until the board is restored.
       e.preventDefault();
+      if (!canManage) return;
       setMoving({ task, columnId: task.project_column_id ?? "" });
       return;
     }

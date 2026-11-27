@@ -269,5 +269,11 @@ describe("project board", () => {
     expect(screen.queryByRole("button", { name: "Add column" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New task" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Column options" })).not.toBeInTheDocument();
+
+    // Space opens Move to… only on a writable board (P5 review F2).
+    const card = screen.getByRole("button", { name: "First card" });
+    card.focus();
+    fireEvent.keyDown(card, { key: " " });
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });

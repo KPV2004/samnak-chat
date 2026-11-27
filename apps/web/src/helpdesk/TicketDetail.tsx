@@ -3,7 +3,7 @@ import { canAssign, canClaim, canEditTicket, canWriteInternal, statusMoves, type
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Paperclip, Send } from "lucide-react";
 import { useState, type FormEvent } from "react";
-import { useParams } from "react-router";
+import { Link, useParams } from "react-router";
 import { toast } from "sonner";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -20,6 +20,7 @@ import { BackLink as BackToList, DetailLayout, DetailLoading, Panel, Properties,
 import { useModuleEnabled } from "../modules";
 import { canManage, useMe, useWorkspaces } from "../state/queries";
 import { useSessionState } from "../state/session";
+import { useProjects } from "../project/api";
 import { useHelpdeskApi, useHelpdeskFileApi, useTaskApi } from "./api";
 import { historyLine, moveKeys, priorityKeys, priorities, statusKeys, statusTones } from "./format";
 import { useNameOf } from "./useMembers";
@@ -76,6 +77,8 @@ function Detail({ ticket, queues }: { ticket: TicketDetailData; queues: Helpdesk
   const workspace = useWorkspaces().current;
   const nameOf = useNameOf();
   const taskEnabled = useModuleEnabled("task");
+  const projectOn = useModuleEnabled("project");
+  const projects = useProjects("all", projectOn);
   const queue = queues.find((q) => q.id === ticket.queue_id);
   const categories = queues.flatMap((q) => q.categories);
   const categoryName = (id: string) => categories.find((c) => c.id === id)?.name ?? "—";
@@ -101,10 +104,12 @@ function Detail({ ticket, queues }: { ticket: TicketDetailData; queues: Helpdesk
     onSuccess: refresh,
   });
   const edit = useMutation({
-    mutationFn: (patch: { priority?: (typeof priorities)[number]; category_id?: string }) =>
+    mutationFn: (patch: { priority?: (typeof priorities)[number]; category_id?: string; project_id?: string | null }) =>
       api.editTicket(ticket.id, patch),
     onSuccess: refresh,
   });
+  const ticketProject = projects.data?.find((p) => p.id === ticket.project_id) ?? null;
+  const canLinkProject = projectOn && canEditTicket(viewer);
   const moves = statusMoves(ticket, viewer, new Date());
   const actionError = claim.error ?? assign.error ?? move.error ?? edit.error;
 
@@ -144,6 +149,36 @@ function Detail({ ticket, queues }: { ticket: TicketDetailData; queues: Helpdesk
                   {ticket.assignee_id ? nameOf(ticket.assignee_id) : t("helpdesk.unassigned")}
                 </Property>
                 <Property label={t("helpdesk.category")}>{categoryName(ticket.category_id)}</Property>
+                {projectOn && (
+                  <Property label={t("project.task.project")}>
+                    {canLinkProject ? (
+                      <NativeSelect
+                        aria-label={t("project.task.project")}
+                        containerClassName="w-full"
+                        value={ticket.project_id ?? ""}
+                        onChange={(e) => edit.mutate({ project_id: e.target.value || null })}
+                      >
+                        <option value="">{t("project.task.noProject")}</option>
+                        {(projects.data ?? []).map((p) => (
+                          <option key={p.id} value={p.id}>
+                            {p.name}
+                            {p.archived_at ? ` · ${t("project.archived")}` : ""}
+                          </option>
+                        ))}
+                      </NativeSelect>
+                    ) : ticketProject ? (
+                      ticketProject.archived_at ? (
+                        <span className="text-muted-foreground">{t("project.ticket.archived", { name: ticketProject.name })}</span>
+                      ) : (
+                        <Link to={`/projects/${ticketProject.id}`} className="text-primary underline-offset-4 hover:underline">
+                          {ticketProject.name}
+                        </Link>
+                      )
+                    ) : (
+                      <span className="text-muted-foreground">{t("project.ticket.noneLinked")}</span>
+                    )}
+                  </Property>
+                )}
                 <Property label={t("helpdesk.opened")}>{formatDateTime(ticket.created_at, locale)}</Property>
                 <Property label={t("helpdesk.updated")}>{formatDateTime(ticket.updated_at, locale)}</Property>
               </Properties>

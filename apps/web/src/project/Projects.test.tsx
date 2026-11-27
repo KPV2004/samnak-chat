@@ -17,15 +17,17 @@ const project = {
   task_count: 2,
   ticket_count: 0,
 };
-const archived = { ...project, archived_at: "2026-01-02T00:00:00Z" };
+const archived = { ...project, task_count: 3, ticket_count: 1, archived_at: "2026-01-02T00:00:00Z" };
 
 function routes(extra: Routes = {}): Routes {
   return {
     ...chatRoutes,
     "GET /api/v1/meta": () => ({ name: "samnak-chat", version: "x", modules: ["project", "task", "helpdesk"] }),
-    "GET /api/v1/project/projects": (_body, url) => ({
-      items: new URL(url, "http://x").searchParams.get("archived") === "archived" ? [archived] : [project],
-    }),
+    "GET /api/v1/project/projects": (_body, url) => {
+      const filter = new URL(url, "http://x").searchParams.get("archived");
+      // All means live and archived together (P5 review F1).
+      return { items: filter === "archived" ? [archived] : [project, archived] };
+    },
     "DELETE /api/v1/project/projects/p1": () => undefined,
     "POST /api/v1/project/projects/p1/restore": () => undefined,
     ...extra,
@@ -39,10 +41,13 @@ describe("projects list", () => {
     const app = renderApp({ route: "/projects", routes: routes() });
 
     expect(await screen.findByText("2 tasks · 0 tickets")).toBeInTheDocument();
+    expect(screen.getByText("3 tasks · 1 tickets")).toBeInTheDocument();
+    expect(screen.getAllByText("Archived").length).toBeGreaterThan(0);
     const urls = app.fetch.mock.calls.map((c) => c[0] as string);
     const projectUrls = urls.filter((url) => url.startsWith("/api/v1/project/projects"));
     expect(projectUrls).toHaveLength(1);
     expect(projectUrls[0]).toContain("with_counts=true");
+    expect(projectUrls[0]).toContain("archived=all");
   });
 
   it("archives from the card, lists the archived project and restores it", async () => {
