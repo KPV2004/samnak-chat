@@ -22,6 +22,9 @@ export function AppSidebar({ onNavigate, noWorkspace = false }: { onNavigate?: (
   const t = useT();
   const app = appOf(useLocation().pathname);
 
+  // Projects has no section of its own under the app list; showing its heading would repeat the
+  // "Projects" item directly above it, so the heading follows the section and not the app.
+  const withSection = app !== null && app !== "projects";
   let body: ReactNode = null;
   // Without a workspace the app pages are replaced by one empty state, so the app's own list must
   // not sit there on a loading skeleton that can never finish (BT-7).
@@ -59,7 +62,7 @@ export function AppSidebar({ onNavigate, noWorkspace = false }: { onNavigate?: (
       <div className="shrink-0 px-1.5 py-2">
         <SidebarNav onNavigate={onNavigate} />
       </div>
-      {app !== "messenger" && (
+      {withSection && app !== "messenger" && (
         <div className="hidden h-9 shrink-0 items-baseline border-b border-sidebar-border px-3 lg:flex">
           <p className="m-0 min-w-0 truncate text-sm font-semibold">{t(app ? appLabels[app] : "title")}</p>
         </div>

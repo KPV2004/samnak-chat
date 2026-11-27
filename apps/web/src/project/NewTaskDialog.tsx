@@ -1,4 +1,4 @@
-import type { Channel, TaskPriority } from "@samnak/core";
+import type { Channel, TaskFile, TaskPriority } from "@samnak/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
@@ -14,6 +14,7 @@ import { errorKey } from "../lib/errors";
 import { channelTitle, useNameOf } from "../chat/names";
 import { useChat, useChatState } from "../state/chat";
 import { useTaskApiForBoard } from "./api";
+import { TaskFiles } from "./TaskFiles";
 
 const maxTitle = 200;
 const priorities: TaskPriority[] = ["low", "normal", "high"];
@@ -52,6 +53,8 @@ export function NewTaskDialog({
   const [errors, setErrors] = useState<{ title?: string; channel?: string }>({});
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [files, setFiles] = useState<TaskFile[]>([]);
+  const [uploadsBlocked, setUploadsBlocked] = useState(false);
 
   const members = useQuery({
     queryKey: ["chat-channel-members", channelId],
@@ -69,6 +72,8 @@ export function NewTaskDialog({
     setAssigneeId("");
     setErrors({});
     setFailed(null);
+    setFiles([]);
+    setUploadsBlocked(false);
   }
 
   async function submit(e: FormEvent) {
@@ -90,6 +95,7 @@ export function NewTaskDialog({
         ...(assigneeId ? { assignee_id: assigneeId } : {}),
         ...(due ? { due_at: new Date(`${due}T00:00:00Z`).toISOString() } : {}),
         ...(description.trim() ? { description: description.trim() } : {}),
+        ...(files.length > 0 ? { attachment_ids: files.map((file) => file.id) } : {}),
         priority,
       });
       toast.success(t("project.task.created"));
@@ -178,13 +184,15 @@ export function NewTaskDialog({
                   />
                 )}
               </Field>
+              <TaskFiles saved={[]} onChange={setFiles} onBlockedChange={setUploadsBlocked} />
             </MoreOptions>
+            {uploadsBlocked && <p className="m-0 text-xs text-muted-foreground">{t("project.task.filesSaveBlocked")}</p>}
             <FormError message={failed} />
             <DialogFooter>
               <Button type="button" variant="outline" onClick={close}>
                 {t("cancel")}
               </Button>
-              <Button type="submit" disabled={saving}>
+              <Button type="submit" disabled={saving || uploadsBlocked}>
                 {t("project.task.create")}
               </Button>
             </DialogFooter>

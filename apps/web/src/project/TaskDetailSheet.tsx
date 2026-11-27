@@ -1,4 +1,4 @@
-import type { Task, TaskPriority, TaskStatus } from "@samnak/core";
+import type { Task, TaskFile, TaskPriority, TaskStatus } from "@samnak/core";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ExternalLink } from "lucide-react";
 import { useState } from "react";
@@ -18,6 +18,7 @@ import { useModuleEnabled } from "../modules";
 import { useMe, useWorkspaces } from "../state/queries";
 import { taskStatusTones } from "../task/format";
 import { useBoard, useProjects, useTaskApiForBoard } from "./api";
+import { TaskFiles } from "./TaskFiles";
 
 const statuses: TaskStatus[] = ["todo", "doing", "done"];
 const priorities: TaskPriority[] = ["low", "normal", "high"];
@@ -26,7 +27,7 @@ const priorities: TaskPriority[] = ["low", "normal", "high"];
  * The task sheet behind a board card (P-4, TASK-05): the existing task API, the project row and
  * the card's comments. Files stay one plain line because tasks have no attachments yet.
  */
-export function TaskDetailSheet({ taskId, onClose }: { taskId: string | null; onClose: () => void }) {
+export function TaskDetailSheet({ taskId, onClose, locked = false }: { taskId: string | null; onClose: () => void; locked?: boolean }) {
   const t = useT();
   const api = useTaskApiForBoard();
   const query = useQuery<Task>({
@@ -58,13 +59,13 @@ export function TaskDetailSheet({ taskId, onClose }: { taskId: string | null; on
           </div>
         )}
         {/* Keyed by task: another card starts from its own values, with no effect syncing state. */}
-        {task && <TaskEditor key={task.id} task={task} onClose={onClose} />}
+        {task && <TaskEditor key={task.id} task={task} onClose={onClose} locked={locked} />}
       </SheetContent>
     </Sheet>
   );
 }
 
-function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
+function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void; locked: boolean }) {
   const t = useT();
   const api = useTaskApiForBoard();
   const queryClient = useQueryClient();
@@ -83,6 +84,8 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
   const [columnId, setColumnId] = useState(task.project_column_id ?? "");
   const [failed, setFailed] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [files, setFiles] = useState<TaskFile[]>(task.attachments ?? []);
+  const [uploadsBlocked, setUploadsBlocked] = useState(false);
 
   const members = useQuery({
     queryKey: ["chat-channel-members", task.channel_id],
@@ -91,10 +94,10 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
     queryFn: async () => (await chat!.api.listChannelMembers(task.channel_id)).items,
   });
 
-  const canEdit = task.creator_id === me || task.assignee_id === me || current?.role === "owner" || current?.role === "admin";
+  const canEdit = !locked && (task.creator_id === me || task.assignee_id === me || current?.role === "owner" || current?.role === "admin");
   // Linking an existing task (P-6) picks a project and one of its columns; the first column is
   // the default until the reader chooses another. No project clears both fields.
-  const projects = useProjects(projectOn);
+  const projects = useProjects("all", projectOn);
   const linkedBoard = useBoard(projectId || undefined, projectOn);
   const columns = linkedBoard.data?.columns ?? [];
   const effectiveColumn = columnId || columns[0]?.id || "";
@@ -113,11 +116,14 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
         status,
         // With the project module off the row is absent and the link is left untouched.
         ...(projectOn ? { project_id: projectId || null, project_column_id: projectId ? effectiveColumn || null : null } : {}),
+        attachment_ids: files.map((file) => file.id),
       });
       toast.success(t("project.taskDetail.saved"));
       void queryClient.invalidateQueries({ queryKey: ["project-cards"] });
       void queryClient.invalidateQueries({ queryKey: ["my-tasks"] });
       void queryClient.invalidateQueries({ queryKey: ["task", task.id] });
+      void queryClient.invalidateQueries({ queryKey: ["projects"] });
+      void queryClient.invalidateQueries({ queryKey: ["project"] });
       onClose();
     } catch (err) {
       setFailed(t(errorKey(err)));
@@ -230,11 +236,27 @@ function TaskEditor({ task, onClose }: { task: Task; onClose: () => void }) {
           <Link to={`/projects/${projectId}`}>{t("project.open")}</Link>
         </Button>
       )}
-      <p className="m-0 text-xs text-muted-foreground">{t("project.taskDetail.files")}</p>
+      <TaskFiles
+        saved={task.attachments ?? []}
+        onChange={setFiles}
+        onBlockedChange={setUploadsBlocked}
+        onRemoveSaved={(next) => {
+          void api.updateTask(task.id, { attachment_ids: next.map((file) => file.id) }).then(
+            () => {
+              void queryClient.invalidateQueries({ queryKey: ["task", task.id] });
+            },
+            (err: unknown) => setFailed(t(errorKey(err))),
+          );
+        }}
+        readOnly={!canEdit}
+      />
+      {canEdit && uploadsBlocked && <p className="m-0 text-xs text-muted-foreground">{t("project.task.filesSaveBlocked")}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" disabled={!canEdit || saving || !columnReady} onClick={() => void save()}>
-          {t("project.taskDetail.save")}
-        </Button>
+        {canEdit && (
+          <Button type="button" disabled={saving || !columnReady || uploadsBlocked} onClick={() => void save()}>
+            {t("project.taskDetail.save")}
+          </Button>
+        )}
         {task.message_id ? (
           <Button asChild variant="outline">
             <Link to={`/chat/${task.channel_id}?thread=${task.message_id}`}>

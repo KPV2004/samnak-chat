@@ -1,8 +1,7 @@
-import { createProjectApi, createTaskApi, type Board, type Project, type TaskPage } from "@samnak/core";
-import { useQuery } from "@tanstack/react-query";
+import { createProjectApi, createTaskApi, type Board, type Column, type Project, type TaskPage } from "@samnak/core";
+import { useInfiniteQuery, useQuery, type InfiniteData, type QueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
-import { useSession } from "../state/session";
-import { useSessionState } from "../state/session";
+import { useSession, useSessionState } from "../state/session";
 
 /** The project and task calls, on the session's authenticated client. */
 export function useProjectApi() {
@@ -15,17 +14,20 @@ export function useTaskApiForBoard() {
   return useMemo(() => createTaskApi(session.client), [session]);
 }
 
-export function useProjects(enabled = true) {
+export type ProjectFilter = "all" | "archived";
+
+/** The list carries both counts; the app never asks per card. */
+export function useProjects(filter: ProjectFilter, enabled = true) {
   const api = useProjectApi();
   const { workspaceId } = useSessionState();
   return useQuery<Project[]>({
-    queryKey: ["projects", workspaceId],
+    queryKey: ["projects", workspaceId, filter],
     enabled: enabled && workspaceId !== null,
-    queryFn: async () => (await api.listProjects()).items,
+    queryFn: async () => (await api.listProjects({ archived: filter === "archived" ? "archived" : "active", with_counts: true })).items,
   });
 }
 
-/** One board with its columns; the project and column writes invalidate this key. */
+/** One board with its columns; project and column writes invalidate this key. */
 export function useBoard(projectId: string | undefined, enabled = true) {
   const api = useProjectApi();
   const { workspaceId } = useSessionState();
@@ -36,20 +38,38 @@ export function useBoard(projectId: string | undefined, enabled = true) {
   });
 }
 
-/** Every card of a board. The API has no cursor by position yet, so one page of 100 is the board. */
+/** The page size of one board column; Load more follows the server's opaque cursor. */
 export const boardPage = 100;
 
-export function useBoardTasks(projectId: string | undefined, enabled = true) {
+/** One column's cards, a page at a time, ordered by the server's card position. */
+export function useColumnCards(projectId: string | undefined, column: Column | undefined) {
   const api = useTaskApiForBoard();
   const { workspaceId } = useSessionState();
-  return useQuery<TaskPage>({
-    queryKey: ["project-cards", workspaceId, projectId],
-    enabled: enabled && workspaceId !== null && Boolean(projectId),
-    queryFn: () => api.listTasks({ project_id: projectId, limit: boardPage }),
+  return useInfiniteQuery<TaskPage, Error, InfiniteData<TaskPage>, readonly unknown[], string>({
+    queryKey: ["project-cards", workspaceId, projectId, column?.id],
+    enabled: workspaceId !== null && Boolean(projectId) && column !== undefined,
+    initialPageParam: "",
+    queryFn: ({ pageParam }) =>
+      api.listTasks({
+        project_id: projectId,
+        project_column_id: column!.id,
+        limit: boardPage,
+        cursor: pageParam || undefined,
+      }),
+    getNextPageParam: (last) => last.next_cursor || undefined,
   });
 }
 
 export const projectKey = (workspaceId: string | null, projectId: string | undefined) =>
   ["project", workspaceId, projectId] as const;
-export const cardsKey = (workspaceId: string | null, projectId: string | undefined) =>
-  ["project-cards", workspaceId, projectId] as const;
+export const cardsKey = (workspaceId: string | null, projectId: string | undefined, columnId?: string) =>
+  ["project-cards", workspaceId, projectId, columnId] as const;
+
+/** A card moved, was created or left: refresh every column, the board counts and the list counts. */
+export function invalidateBoard(queryClient: QueryClient) {
+  void queryClient.invalidateQueries({ queryKey: ["project-cards"] });
+  void queryClient.invalidateQueries({ queryKey: ["project"] });
+  void queryClient.invalidateQueries({ queryKey: ["projects"] });
+  // The Tasks list shows the same cards; its project row may have changed.
+  void queryClient.invalidateQueries({ queryKey: ["my-tasks"] });
+}

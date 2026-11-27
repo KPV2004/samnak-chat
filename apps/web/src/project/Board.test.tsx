@@ -18,6 +18,8 @@ const project = {
   created_at: "2026-01-01T00:00:00Z",
   updated_at: "2026-01-01T00:00:00Z",
   archived_at: null,
+  task_count: 2,
+  ticket_count: 1,
 };
 
 function column(id: string, name: string, position: number) {
@@ -56,7 +58,10 @@ function routes(extra: Routes = {}): Routes {
     ...meta,
     "GET /api/v1/project/projects": () => ({ items: [project] }),
     "GET /api/v1/project/projects/p1": () => ({ project, columns: [todo, doing] }),
-    "GET /api/v1/task/items": () => ({ items: [cardA, cardB], next_cursor: "" }),
+    "GET /api/v1/task/items": (_body, url) => {
+      const column = new URL(url, "http://x").searchParams.get("project_column_id");
+      return { items: column === "c2" ? [] : [cardA, cardB], next_cursor: null };
+    },
     "GET /api/v1/task/items/t1": () => cardA,
     "POST /api/v1/task/items/t1/move": () => ({ ...cardA, project_column_id: "c2", project_position: 0 }),
     "POST /api/v1/project/projects/p1/columns": () => column("c3", "Done", 2),
@@ -81,8 +86,8 @@ describe("project board", () => {
 
     expect(await screen.findByRole("region", { name: "To do" })).toBeInTheDocument();
     expect(screen.getByRole("region", { name: "In progress" })).toBeInTheDocument();
-    const first = screen.getByRole("button", { name: "First card" });
-    const second = screen.getByRole("button", { name: "Second card" });
+    const first = await screen.findByRole("button", { name: "First card" });
+    const second = await screen.findByRole("button", { name: "Second card" });
     expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
@@ -95,8 +100,7 @@ describe("project board", () => {
 
     const dialog = await screen.findByRole("dialog");
     expect(within(dialog).getByText("Move to…")).toBeInTheDocument();
-    // The moving card itself is not a slot: two cards in To do leave two places (before/after).
-    expect(within(within(dialog).getByLabelText("Position")).getAllByRole("option")).toHaveLength(2);
+    expect(within(dialog).getByLabelText("Position")).toHaveValue(1);
     await user.selectOptions(within(dialog).getByLabelText("Column"), "c2");
     await user.click(within(dialog).getByRole("button", { name: "Move" }));
 
@@ -200,5 +204,70 @@ describe("project board", () => {
     expect(cardDropIndex([cardA, cardB, third], "t1", "col:c1")).toBe(2);
     // Across columns the other card keeps its place, so the moving card goes before it.
     expect(cardDropIndex([cardB, third], "t1", "t2")).toBe(0);
+  });
+
+  it("appends the next page of one column and says how many are loaded", async () => {
+    const user = userEvent.setup();
+    const third = task("t3", "Third card", "c1", 2);
+    const app = renderApp({
+      route: "/projects/p1?tab=board",
+      routes: routes({
+        "GET /api/v1/task/items": (_body, url) => {
+          const params = new URL(url, "http://x").searchParams;
+          if (params.get("project_column_id") !== "c1") return { items: [], next_cursor: null };
+          return params.get("cursor") === "more"
+            ? { items: [third], next_cursor: null }
+            : { items: [cardA, cardB], next_cursor: "more" };
+        },
+      }),
+    });
+
+    expect(await screen.findByText("Showing 2 loaded tasks")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Load more tasks in To do" }));
+
+    expect(await screen.findByRole("button", { name: "Third card" })).toBeInTheDocument();
+    expect(screen.queryByText("Showing 2 loaded tasks")).not.toBeInTheDocument();
+    expect(app.fetch.mock.calls.map((c) => c[0] as string).some((url) => url.includes("cursor=more"))).toBe(true);
+  });
+
+  it("lists a task file and saves an empty attachment set after removing it", async () => {
+    const user = userEvent.setup();
+    const withFile = {
+      ...cardA,
+      attachments: [{ id: "a1", file_name: "report.pdf", size: 1024, mime_type: "application/pdf" }],
+    };
+    const app = renderApp({
+      route: "/projects/p1?tab=board&task=t1",
+      routes: routes({
+        "GET /api/v1/task/items/t1": () => withFile,
+        "PATCH /api/v1/task/items/t1": () => ({ ...withFile, attachments: [] }),
+      }),
+    });
+
+    expect(await screen.findByText("report.pdf")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Remove report.pdf" }));
+    const dialog = await screen.findByRole("dialog");
+    await user.click(within(dialog).getByRole("button", { name: "Remove report.pdf" }));
+
+    // Removing a saved file detaches it at once; Save then sends the same set.
+    await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1")).toHaveLength(1));
+    expect(app.called("PATCH /api/v1/task/items/t1")[0]!.body).toMatchObject({ attachment_ids: [] });
+    await user.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(app.called("PATCH /api/v1/task/items/t1").length).toBeGreaterThanOrEqual(1));
+  });
+
+  it("opens an archived board read-only: banner, no add or column controls", async () => {
+    const archived = { ...project, archived_at: "2026-01-02T00:00:00Z" };
+    renderApp({
+      route: "/projects/p1?tab=board",
+      routes: routes({ "GET /api/v1/project/projects/p1": () => ({ project: archived, columns: [todo, doing] }) }),
+    });
+
+    expect(await screen.findByText("This project is archived. The board is read-only.")).toBeInTheDocument();
+    expect(await screen.findByRole("button", { name: "First card" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Add column" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New task" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Column options" })).not.toBeInTheDocument();
   });
 });
