@@ -11,6 +11,9 @@ import { MoreOptions } from "../components/MoreOptions";
 import { FormError } from "../components/FormError";
 import { useT } from "../i18n/useT";
 import { errorKey } from "../lib/errors";
+import { useModuleEnabled } from "../modules";
+import { canManage, useMe, useWorkspaces } from "../state/queries";
+import { useProjects } from "../project/api";
 import { useHelpdeskApi, useHelpdeskFileApi, uploadAttachment } from "./api";
 import { priorityKeys, priorities } from "./format";
 
@@ -79,8 +82,18 @@ function NewTicketForm({
   const [titleError, setTitleError] = useState(false);
   const [descriptionError, setDescriptionError] = useState(false);
   const [files, setFiles] = useState<Attached[]>([]);
+  const [projectId, setProjectId] = useState("");
   const [uploading, setUploading] = useState(false);
   const [fileError, setFileError] = useState<string | null>(null);
+
+  const projectOn = useModuleEnabled("project");
+  const me = useMe().data?.id ?? "";
+  const workspace = useWorkspaces().current;
+  const categoryNow = categories.find((c) => c.id === (categoryId || fallback?.id));
+  const queueNow = queues.find((q) => q.id === categoryNow?.queue_id);
+  // Only an agent of the queue or an admin may link a project; a requester sending one gets 403.
+  const canLinkProject = projectOn && (canManage(workspace?.role) || (queueNow?.agent_ids.includes(me) ?? false));
+  const projects = useProjects("all", canLinkProject);
 
   const create = useMutation({
     mutationFn: () => {
@@ -92,6 +105,7 @@ function NewTicketForm({
         priority,
         ...(sourceMessageId ? { source_message_id: sourceMessageId } : {}),
         ...(files.length > 0 ? { attachment_ids: files.map((f) => f.id) } : {}),
+        ...(canLinkProject && projectId ? { project_id: projectId } : {}),
       });
     },
     onSuccess: (ticket) => {
@@ -220,6 +234,27 @@ function NewTicketForm({
                 </NativeSelect>
               )}
             </Field>
+            {canLinkProject && (
+              <Field label={t("project.task.project")}>
+                {({ id, describedBy }) => (
+                  <NativeSelect
+                    id={id}
+                    aria-describedby={describedBy}
+                    containerClassName="w-full"
+                    value={projectId}
+                    onChange={(e) => setProjectId(e.target.value)}
+                  >
+                    <option value="">{t("project.task.noProject")}</option>
+                    {(projects.data ?? []).map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.name}
+                        {p.archived_at ? ` · ${t("project.archived")}` : ""}
+                      </option>
+                    ))}
+                  </NativeSelect>
+                )}
+              </Field>
+            )}
             <Field
               label={t("helpdesk.attachments")}
               type="file"

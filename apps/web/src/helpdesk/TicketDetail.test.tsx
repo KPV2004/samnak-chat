@@ -214,4 +214,53 @@ describe("helpdesk settings", () => {
     await waitFor(() => expect(app.called("POST /api/v1/helpdesk/queues")).toHaveLength(1));
     expect(app.called("POST /api/v1/helpdesk/queues")[0]!.body).toEqual({ name: "HR", prefix: "HR" });
   });
+
+describe("ticket project link", () => {
+  const project = {
+    id: "p1",
+    workspace_id: "w1",
+    name: "Website",
+    description: "",
+    status: "active",
+    due_at: null,
+    created_by: "u1",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    archived_at: null,
+    task_count: 0,
+    ticket_count: 0,
+  };
+
+  it("lets an agent link a project to the ticket and clear it again", async () => {
+    const user = userEvent.setup();
+    let current = detail({ project_id: null });
+    const app = renderApp({
+      route: "/helpdesk/t1",
+      routes: routes(
+        current,
+        {
+          [ticketPath]: () => current,
+          "PATCH /api/v1/helpdesk/tickets/t1": (body) => {
+            current = { ...current, ...(body as object) };
+            return current;
+          },
+          "GET /api/v1/project/projects": () => ({ items: [project] }),
+        },
+        "member",
+        [queue],
+        ["helpdesk", "project"],
+      ),
+    });
+
+    const select = await screen.findByLabelText("Project");
+    await screen.findByRole("option", { name: "Website" });
+    await user.selectOptions(select, "p1");
+    await waitFor(() => expect(app.called("PATCH /api/v1/helpdesk/tickets/t1")).toHaveLength(1));
+    expect(app.called("PATCH /api/v1/helpdesk/tickets/t1")[0]!.body).toEqual({ project_id: "p1" });
+
+    await user.selectOptions(screen.getByLabelText("Project"), "");
+    await waitFor(() => expect(app.called("PATCH /api/v1/helpdesk/tickets/t1")).toHaveLength(2));
+    expect(app.called("PATCH /api/v1/helpdesk/tickets/t1")[1]!.body).toEqual({ project_id: null });
+  });
+});
 });

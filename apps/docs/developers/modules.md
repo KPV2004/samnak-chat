@@ -77,5 +77,6 @@ A module built this way changes no file in any other module.
 | `chat` | core | Channels, messages, threads, reactions, attachments, slash commands and message actions. Other modules add commands and actions through `ChatExtensions`. |
 | `notify` | optional | Notifications, preferences and the WebSocket delivery |
 | `task` | optional | Tasks, reminders, and the `/task` command |
+| `project` | optional | Projects, columns, card order, and the board |
 | `approval` | optional | Requests, decisions, groups' default approvers |
 | `helpdesk` | optional | Queues, categories, tickets, comments and the `/ticket` command |

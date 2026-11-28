@@ -19,7 +19,7 @@ import (
 // the outbox bus and object storage for presigned URLs.
 func allModulesConfig(store app.ObjectStorage) instanceConfig {
 	return instanceConfig{
-		modules:       []string{"auth", "workspace", "chat", "notify", "task", "approval", "helpdesk"},
+		modules:       []string{"auth", "workspace", "chat", "notify", "task", "approval", "helpdesk", "project"},
 		notifications: app.NewNotificationRules(),
 		jobs:          true,
 		outbox:        true,
@@ -72,9 +72,11 @@ type victim struct {
 	upload                  string // a chat attachment alice uploaded and has not sent
 	notification            string // bob's notification from a mention in channel
 	task                    string
+	taskFile                string // a task upload alice has not attached
 	queue, category, ticket string
 	ticketFile              string // a helpdesk attachment alice uploaded
 	request, requestFile    string // an approval request to carol; alice's uploaded file
+	project, column         string // a board alice created and its first column
 	group, invite           string
 }
 
@@ -84,7 +86,7 @@ func (v victim) ids() []string {
 	return []string{
 		v.ws, v.channel, v.taskRoom, v.message, v.upload, v.notification, v.task,
 		v.queue, v.category, v.ticket, v.ticketFile, v.request, v.requestFile,
-		v.group, v.invite, v.owner.id, v.member.id, v.carol.id,
+		v.project, v.column, v.taskFile, v.group, v.invite, v.owner.id, v.member.id, v.carol.id,
 	}
 }
 
@@ -134,6 +136,21 @@ func seedVictim(t *testing.T, c client) victim {
 		"file_name": "quote.pdf", "size": 20, "mime_type": "application/pdf",
 	}}), 201).str("attachment_id")
 
+	v.taskFile = c.want(c.do("POST", "/task/uploads", call{token: alice.access, workspace: ws, body: map[string]any{
+		"file_name": "task-note.txt", "size": 10, "mime_type": "text/plain",
+	}}), 201).str("attachment_id")
+
+	board := c.want(c.do("POST", "/project/projects", call{token: alice.access, workspace: ws, body: map[string]any{"name": "Sweep board"}}), 201)
+	if proj, ok := board.Body["project"].(map[string]any); ok {
+		v.project, _ = proj["id"].(string)
+	}
+	cols, _ := board.Body["columns"].([]any)
+	if len(cols) > 0 {
+		if first, ok := cols[0].(map[string]any); ok {
+			v.column, _ = first["id"].(string)
+		}
+	}
+
 	v.group = c.createGroup(alice, ws, "Design")
 	c.setGroupMembers(alice, ws, v.group, []map[string]any{{"user_id": alice.id, "is_manager": true}})
 	v.invite = c.want(c.do("POST", "/workspace/invites", call{token: alice.access, workspace: ws, body: map[string]any{
@@ -146,7 +163,7 @@ func seedVictim(t *testing.T, c client) victim {
 		"channel": v.channel, "taskRoom": v.taskRoom, "message": v.message, "upload": v.upload,
 		"notification": v.notification, "task": v.task, "queue": v.queue, "category": v.category,
 		"ticket": v.ticket, "ticketFile": v.ticketFile, "request": v.request, "requestFile": v.requestFile,
-		"group": v.group, "invite": v.invite,
+		"group": v.group, "invite": v.invite, "project": v.project, "column": v.column, "taskFile": v.taskFile,
 	} {
 		if id == "" {
 			t.Fatalf("seeding the victim: no %s ID", name)
@@ -233,6 +250,9 @@ func scopedOps(v victim) []scopedOp {
 		{"task-create-item", http.MethodPost, "/task/items", map[string]any{"channel_id": v.taskRoom, "title": "Intruder task"}},
 		{"task-get-item", http.MethodGet, "/task/items/" + v.task, nil},
 		{"task-update-item", http.MethodPatch, "/task/items/" + v.task, map[string]any{"status": "done"}},
+		{"task-move-card", http.MethodPost, "/task/items/" + v.task + "/move", map[string]any{"column_id": v.column, "position": 0}},
+		{"task-request-upload", http.MethodPost, "/task/uploads", map[string]any{"file_name": "x.txt", "size": 10, "mime_type": "text/plain"}},
+		{"task-get-attachment", http.MethodGet, "/task/attachments/" + v.taskFile, nil},
 
 		// approval
 		{"approval-list-requests", http.MethodGet, "/approval/requests", nil},
@@ -246,6 +266,18 @@ func scopedOps(v victim) []scopedOp {
 		{"approval-request-upload", http.MethodPost, "/approval/uploads",
 			map[string]any{"file_name": "x.pdf", "size": 10, "mime_type": "application/pdf"}},
 		{"approval-get-attachment", http.MethodGet, "/approval/attachments/" + v.requestFile, nil},
+
+		// project
+		{"project-list", http.MethodGet, "/project/projects", nil},
+		{"project-create", http.MethodPost, "/project/projects", map[string]any{"name": "Intruder board"}},
+		{"project-get", http.MethodGet, "/project/projects/" + v.project, nil},
+		{"project-update", http.MethodPatch, "/project/projects/" + v.project, map[string]any{"name": "Hijacked"}},
+		{"project-archive", http.MethodDelete, "/project/projects/" + v.project, nil},
+		{"project-restore", http.MethodPost, "/project/projects/" + v.project + "/restore", nil},
+		{"project-create-column", http.MethodPost, "/project/projects/" + v.project + "/columns", map[string]any{"name": "Intruders"}},
+		{"project-update-column", http.MethodPatch, "/project/projects/" + v.project + "/columns/" + v.column, map[string]any{"name": "Hijacked"}},
+		{"project-reorder-columns", http.MethodPut, "/project/projects/" + v.project + "/columns", map[string]any{"columns": []map[string]any{{"id": v.column}}}},
+		{"project-delete-column", http.MethodDelete, "/project/projects/" + v.project + "/columns/" + v.column + "?target_column_id=" + v.column, nil},
 
 		// helpdesk
 		{"helpdesk-list-queues", http.MethodGet, "/helpdesk/queues", nil},

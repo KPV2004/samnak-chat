@@ -7,6 +7,7 @@ import (
 	"io"
 	"log/slog"
 	"slices"
+	"sort"
 	"strings"
 	"sync"
 	"testing"
@@ -44,13 +45,16 @@ var (
 // fakeRepo keeps tasks in memory with the visible rules of the Postgres
 // repository: workspace scoping, newest-first pages by ID and ErrNotFound.
 type fakeRepo struct {
-	mu    sync.Mutex
-	tasks map[string]domain.Task
+	mu          sync.Mutex
+	tasks       map[string]domain.Task
+	attachments map[string]domain.Attachment
 	// insertErr and updateErr make the next write fail.
 	insertErr, updateErr error
 }
 
-func newFakeRepo() *fakeRepo { return &fakeRepo{tasks: map[string]domain.Task{}} }
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{tasks: map[string]domain.Task{}, attachments: map[string]domain.Attachment{}}
+}
 
 func (r *fakeRepo) put(t domain.Task) {
 	r.mu.Lock()
@@ -95,6 +99,7 @@ func (r *fakeRepo) Update(_ context.Context, t domain.Task) (domain.Task, error)
 	// Only the editable columns are written.
 	old.Title, old.Description, old.AssigneeID, old.DueAt = t.Title, t.Description, t.AssigneeID, t.DueAt
 	old.Priority, old.Status, old.DueSoonSentAt, old.OverdueSentAt, old.UpdatedAt = t.Priority, t.Status, t.DueSoonSentAt, t.OverdueSentAt, t.UpdatedAt
+	old.ProjectID, old.ProjectColumnID, old.ProjectPosition = t.ProjectID, t.ProjectColumnID, t.ProjectPosition
 	r.tasks[t.ID] = old
 	return old, nil
 }
@@ -402,3 +407,141 @@ func (e *env) create(p app.Principal, in usecase.CreateInput) domain.Task {
 func ptr[T any](v T) *T { return &v }
 
 func isErr(err, target error) bool { return errors.Is(err, target) }
+
+func (r *fakeRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	var out []domain.Task
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && t.ProjectID == projectID && t.ProjectColumnID == columnID {
+			out = append(out, t)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		pi, pj := 1<<30, 1<<30
+		if out[i].ProjectPosition != nil {
+			pi = *out[i].ProjectPosition
+		}
+		if out[j].ProjectPosition != nil {
+			pj = *out[j].ProjectPosition
+		}
+		if pi != pj {
+			return pi < pj
+		}
+		return out[i].ID < out[j].ID
+	})
+	return out, nil
+}
+
+func (r *fakeRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	t, ok := r.tasks[taskID]
+	if !ok || t.WorkspaceID != workspaceID {
+		return fmt.Errorf("task %q: %w", taskID, app.ErrNotFound)
+	}
+	t.ProjectColumnID = columnID
+	t.ProjectPosition = position
+	if status != "" {
+		t.Status = status
+	}
+	t.UpdatedAt = now
+	r.tasks[taskID] = t
+	return nil
+}
+
+func (r *fakeRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range r.tasks {
+		if t.WorkspaceID != workspaceID || t.ProjectID == "" {
+			continue
+		}
+		if t.CreatorID == userID || t.AssigneeID == userID {
+			if !seen[t.ProjectID] {
+				seen[t.ProjectID] = true
+				out = append(out, t.ProjectID)
+			}
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) ListProjectCardRefs(_ context.Context, workspaceID string, projectIDs []string) ([]usecase.ProjectCardRef, error) {
+	want := map[string]bool{}
+	for _, id := range projectIDs {
+		want[id] = true
+	}
+	var out []usecase.ProjectCardRef
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && want[t.ProjectID] {
+			out = append(out, usecase.ProjectCardRef{ProjectID: t.ProjectID, ChannelID: t.ChannelID})
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) InsertAttachment(_ context.Context, a domain.Attachment) (domain.Attachment, error) {
+	r.attachments[a.ID] = a
+	return a, nil
+}
+
+func (r *fakeRepo) Attachment(_ context.Context, workspaceID, attachmentID string) (domain.Attachment, error) {
+	a, ok := r.attachments[attachmentID]
+	if !ok || a.WorkspaceID != workspaceID {
+		return domain.Attachment{}, fmt.Errorf("attachment: %w", app.ErrNotFound)
+	}
+	return a, nil
+}
+
+func (r *fakeRepo) AttachmentsByIDs(_ context.Context, workspaceID string, ids []string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) AttachmentsOf(_ context.Context, taskID string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, a := range r.attachments {
+		if a.TaskID == taskID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *fakeRepo) ReplaceTaskAttachments(_ context.Context, workspaceID, taskID string, ids []string) error {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for id, a := range r.attachments {
+		if a.TaskID == taskID {
+			a.TaskID = ""
+			r.attachments[id] = a
+		}
+	}
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			a.TaskID = taskID
+			r.attachments[id] = a
+		}
+	}
+	return nil
+}
+
+func (r *fakeRepo) NextCardPosition(_ context.Context, columnID string) (int, error) {
+	next := 0
+	for _, t := range r.tasks {
+		if t.ProjectColumnID == columnID && t.ProjectPosition != nil && *t.ProjectPosition >= next {
+			next = *t.ProjectPosition + 1
+		}
+	}
+	return next, nil
+}
+
+func (r *fakeRepo) LockCardColumn(_ context.Context, _ string) error { return nil }

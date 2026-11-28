@@ -12,8 +12,55 @@ import (
 	"github.com/google/uuid"
 )
 
+const countProjectTickets = `-- name: CountProjectTickets :many
+SELECT project_id, count(*) AS n
+FROM helpdesk_tickets t
+WHERE t.workspace_id = $1 AND t.project_id = ANY($2::uuid[])
+  AND ($3::boolean
+       OR t.requester_id = $4
+       OR t.queue_id IN (SELECT a.queue_id FROM helpdesk_queue_agents a WHERE a.user_id = $4))
+GROUP BY project_id
+`
+
+type CountProjectTicketsParams struct {
+	WorkspaceID uuid.UUID
+	ProjectIds  []uuid.UUID
+	IsAdmin     bool
+	UserID      uuid.UUID
+}
+
+type CountProjectTicketsRow struct {
+	ProjectID *uuid.UUID
+	N         int64
+}
+
+func (q *Queries) CountProjectTickets(ctx context.Context, arg CountProjectTicketsParams) ([]CountProjectTicketsRow, error) {
+	rows, err := q.db.Query(ctx, countProjectTickets,
+		arg.WorkspaceID,
+		arg.ProjectIds,
+		arg.IsAdmin,
+		arg.UserID,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []CountProjectTicketsRow
+	for rows.Next() {
+		var i CountProjectTicketsRow
+		if err := rows.Scan(&i.ProjectID, &i.N); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const getTicket = `-- name: GetTicket :one
-SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, q.prefix
+SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, t.project_id, q.prefix
 FROM helpdesk_tickets t JOIN helpdesk_queues q ON q.id = t.queue_id
 WHERE t.id = $1 AND t.workspace_id = $2
 `
@@ -52,13 +99,14 @@ func (q *Queries) GetTicket(ctx context.Context, arg GetTicketParams) (GetTicket
 		&i.HelpdeskTicket.ClosedAt,
 		&i.HelpdeskTicket.CreatedAt,
 		&i.HelpdeskTicket.UpdatedAt,
+		&i.HelpdeskTicket.ProjectID,
 		&i.Prefix,
 	)
 	return i, err
 }
 
 const getTicketForUpdate = `-- name: GetTicketForUpdate :one
-SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, q.prefix
+SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, t.project_id, q.prefix
 FROM helpdesk_tickets t JOIN helpdesk_queues q ON q.id = t.queue_id
 WHERE t.id = $1 AND t.workspace_id = $2
 FOR UPDATE OF t
@@ -97,6 +145,7 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, arg GetTicketForUpdate
 		&i.HelpdeskTicket.ClosedAt,
 		&i.HelpdeskTicket.CreatedAt,
 		&i.HelpdeskTicket.UpdatedAt,
+		&i.HelpdeskTicket.ProjectID,
 		&i.Prefix,
 	)
 	return i, err
@@ -105,10 +154,10 @@ func (q *Queries) GetTicketForUpdate(ctx context.Context, arg GetTicketForUpdate
 const insertTicket = `-- name: InsertTicket :exec
 INSERT INTO helpdesk_tickets (
     id, workspace_id, queue_id, category_id, number, title, description, requester_id, assignee_id, status, priority,
-    source_channel_id, source_message_id, message_id, queue_message_id, resolved_at, closed_at, created_at, updated_at)
+    source_channel_id, source_message_id, message_id, queue_message_id, project_id, resolved_at, closed_at, created_at, updated_at)
 VALUES (
     $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11,
-    $12, $13, $14, $15, $16, $17, $18, $19)
+    $12, $13, $14, $15, $16, $17, $18, $19, $20)
 `
 
 type InsertTicketParams struct {
@@ -127,6 +176,7 @@ type InsertTicketParams struct {
 	SourceMessageID *uuid.UUID
 	MessageID       *uuid.UUID
 	QueueMessageID  *uuid.UUID
+	ProjectID       *uuid.UUID
 	ResolvedAt      *time.Time
 	ClosedAt        *time.Time
 	CreatedAt       time.Time
@@ -150,6 +200,7 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) erro
 		arg.SourceMessageID,
 		arg.MessageID,
 		arg.QueueMessageID,
+		arg.ProjectID,
 		arg.ResolvedAt,
 		arg.ClosedAt,
 		arg.CreatedAt,
@@ -158,8 +209,40 @@ func (q *Queries) InsertTicket(ctx context.Context, arg InsertTicketParams) erro
 	return err
 }
 
+const listTicketProjectIDsForUser = `-- name: ListTicketProjectIDsForUser :many
+SELECT DISTINCT t.project_id FROM helpdesk_tickets t
+WHERE t.workspace_id = $1 AND t.project_id IS NOT NULL
+  AND (t.requester_id = $2
+       OR t.queue_id IN (SELECT a.queue_id FROM helpdesk_queue_agents a WHERE a.user_id = $2))
+`
+
+type ListTicketProjectIDsForUserParams struct {
+	WorkspaceID uuid.UUID
+	UserID      uuid.UUID
+}
+
+func (q *Queries) ListTicketProjectIDsForUser(ctx context.Context, arg ListTicketProjectIDsForUserParams) ([]*uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listTicketProjectIDsForUser, arg.WorkspaceID, arg.UserID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []*uuid.UUID
+	for rows.Next() {
+		var project_id *uuid.UUID
+		if err := rows.Scan(&project_id); err != nil {
+			return nil, err
+		}
+		items = append(items, project_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listTickets = `-- name: ListTickets :many
-SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, q.prefix
+SELECT t.id, t.workspace_id, t.queue_id, t.category_id, t.number, t.title, t.description, t.requester_id, t.assignee_id, t.status, t.priority, t.source_channel_id, t.source_message_id, t.message_id, t.queue_message_id, t.resolved_at, t.closed_at, t.created_at, t.updated_at, t.project_id, q.prefix
 FROM helpdesk_tickets t JOIN helpdesk_queues q ON q.id = t.queue_id
 WHERE t.workspace_id = $1
   AND ($2::boolean
@@ -170,9 +253,10 @@ WHERE t.workspace_id = $1
   AND ($6::uuid IS NULL OR t.assignee_id = $6::uuid)
   AND ($7::boolean = false OR t.assignee_id IS NULL)
   AND ($8::uuid IS NULL OR t.requester_id = $8::uuid)
-  AND ($9::uuid IS NULL OR t.id < $9::uuid)
+  AND ($9::uuid IS NULL OR t.project_id = $9::uuid)
+  AND ($10::uuid IS NULL OR t.id < $10::uuid)
 ORDER BY t.id DESC
-LIMIT $10
+LIMIT $11
 `
 
 type ListTicketsParams struct {
@@ -184,6 +268,7 @@ type ListTicketsParams struct {
 	AssigneeID  *uuid.UUID
 	NoAssignee  bool
 	RequesterID *uuid.UUID
+	ProjectID   *uuid.UUID
 	BeforeID    *uuid.UUID
 	PageSize    int32
 }
@@ -204,6 +289,7 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 		arg.AssigneeID,
 		arg.NoAssignee,
 		arg.RequesterID,
+		arg.ProjectID,
 		arg.BeforeID,
 		arg.PageSize,
 	)
@@ -234,6 +320,7 @@ func (q *Queries) ListTickets(ctx context.Context, arg ListTicketsParams) ([]Lis
 			&i.HelpdeskTicket.ClosedAt,
 			&i.HelpdeskTicket.CreatedAt,
 			&i.HelpdeskTicket.UpdatedAt,
+			&i.HelpdeskTicket.ProjectID,
 			&i.Prefix,
 		); err != nil {
 			return nil, err
@@ -316,8 +403,8 @@ func (q *Queries) SetRequesterCard(ctx context.Context, arg SetRequesterCardPara
 const updateTicket = `-- name: UpdateTicket :execrows
 UPDATE helpdesk_tickets
 SET queue_id = $1, category_id = $2, assignee_id = $3, status = $4,
-    priority = $5, resolved_at = $6, closed_at = $7, updated_at = $8
-WHERE id = $9 AND workspace_id = $10
+    priority = $5, project_id = $6, resolved_at = $7, closed_at = $8, updated_at = $9
+WHERE id = $10 AND workspace_id = $11
 `
 
 type UpdateTicketParams struct {
@@ -326,6 +413,7 @@ type UpdateTicketParams struct {
 	AssigneeID  *uuid.UUID
 	Status      string
 	Priority    string
+	ProjectID   *uuid.UUID
 	ResolvedAt  *time.Time
 	ClosedAt    *time.Time
 	UpdatedAt   time.Time
@@ -340,6 +428,7 @@ func (q *Queries) UpdateTicket(ctx context.Context, arg UpdateTicketParams) (int
 		arg.AssigneeID,
 		arg.Status,
 		arg.Priority,
+		arg.ProjectID,
 		arg.ResolvedAt,
 		arg.ClosedAt,
 		arg.UpdatedAt,

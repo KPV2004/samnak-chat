@@ -642,3 +642,29 @@ func (f *fakeCards) lastUpdate() (cardUpdate, bool) {
 	}
 	return f.updates[len(f.updates)-1], true
 }
+
+func (r *memRepo) CountProjectTickets(_ context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error) {
+	want := map[string]bool{}
+	for _, id := range projectIDs {
+		want[id] = true
+	}
+	out := map[string]int{}
+	for _, t := range r.tickets {
+		if t.WorkspaceID == workspaceID && want[t.ProjectID] && (admin || t.RequesterID == userID) {
+			out[t.ProjectID]++
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) ListTicketProjectIDsForUser(_ context.Context, workspaceID, userID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range r.tickets {
+		if t.WorkspaceID == workspaceID && t.ProjectID != "" && t.RequesterID == userID && !seen[t.ProjectID] {
+			seen[t.ProjectID] = true
+			out = append(out, t.ProjectID)
+		}
+	}
+	return out, nil
+}

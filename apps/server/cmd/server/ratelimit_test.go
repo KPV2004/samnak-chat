@@ -40,6 +40,7 @@ var moduleRoutes = map[string]string{
 	"task":      "/api/v1/task/items",
 	"approval":  "/api/v1/approval/requests",
 	"helpdesk":  "/api/v1/helpdesk/tickets",
+	"project":   "/api/v1/project/projects",
 }
 
 func TestAPIRateLimitAnswers429OnEveryModule(t *testing.T) {

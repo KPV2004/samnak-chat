@@ -9,16 +9,27 @@ import (
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/domain"
 )
 
+// ProjectCardRef is one card's board and channel.
+type ProjectCardRef struct {
+	ProjectID string
+	ChannelID string
+}
+
 // Filter narrows a task list. Empty fields do not filter.
 type Filter struct {
 	AssigneeID string
 	CreatorID  string
 	ChannelID  string
+	ProjectID  string
+	ColumnID   string
 	Statuses   []domain.Status
 	// DueFrom (inclusive) and DueBefore (exclusive) bound DueAt; tasks without
 	// a due date never match when either is set.
 	DueFrom   *time.Time
 	DueBefore *time.Time
+	// AfterPosition and AfterID are the keyset of a board page: the next page
+	// starts after this (position, id). AfterPosition nil means no cursor.
+	AfterPosition *int
 	// OpenOnly leaves out done tasks.
 	OpenOnly bool
 }
@@ -46,6 +57,29 @@ type Repository interface {
 	// SetMessage stores the card's message ID only when none is stored, and
 	// reports whether it did.
 	SetMessage(ctx context.Context, workspaceID, id, messageID string) (bool, error)
+	// ListCardsInColumn returns the cards of one board column in position order.
+	ListCardsInColumn(ctx context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error)
+	// UpdateCard writes only the card placement of a task.
+	UpdateCard(ctx context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error
+	// LockCardColumn serializes appends inside the transaction.
+	LockCardColumn(ctx context.Context, columnID string) error
+	// NextCardPosition returns the position that appends a card to a column.
+	NextCardPosition(ctx context.Context, columnID string) (int, error)
+	// InsertAttachment records an uploaded file.
+	InsertAttachment(ctx context.Context, a domain.Attachment) (domain.Attachment, error)
+	// Attachment returns one file of the workspace.
+	Attachment(ctx context.Context, workspaceID, id string) (domain.Attachment, error)
+	// AttachmentsByIDs returns the files of the workspace among ids.
+	AttachmentsByIDs(ctx context.Context, workspaceID string, ids []string) ([]domain.Attachment, error)
+	// AttachmentsOf returns a task's files.
+	AttachmentsOf(ctx context.Context, taskID string) ([]domain.Attachment, error)
+	// ReplaceTaskAttachments makes ids the task's exact set of files: files
+	// left out go back to unused.
+	ReplaceTaskAttachments(ctx context.Context, workspaceID, taskID string, ids []string) error
+	// ListProjectCardRefs returns the board and channel of every card on the boards.
+	ListProjectCardRefs(ctx context.Context, workspaceID string, projectIDs []string) ([]ProjectCardRef, error)
+	// ListProjectIDsForUser returns the boards a user works on.
+	ListProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
 	// List returns up to limit tasks newest first (by ID, which is a UUIDv7).
 	// afterID pages on: only tasks older than that ID. Empty means the first
 	// page.
@@ -56,6 +90,23 @@ type Repository interface {
 	ClaimDueSoon(ctx context.Context, now, horizon time.Time, batch int) ([]Due, error)
 	// ClaimOverdue does the same for tasks whose due date is not after now.
 	ClaimOverdue(ctx context.Context, now time.Time, batch int) ([]Due, error)
+}
+
+// Boards answers whether a board and a column exist, from the project module.
+// A missing provider accepts no board reference, so a card cannot point at a
+// board the server cannot check.
+type Boards interface {
+	Project(ctx context.Context, workspaceID, projectID string) error
+	Column(ctx context.Context, workspaceID, projectID, columnID string) (BoardColumn, error)
+	FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (BoardColumn, bool, error)
+}
+
+// BoardColumn is what the task module needs to know about a column: its bound
+// status (empty means free-name) and its position.
+type BoardColumn struct {
+	ID        string
+	Position  int
+	StatusKey string
 }
 
 // Channels answers channel visibility with chat's rules. A missing provider

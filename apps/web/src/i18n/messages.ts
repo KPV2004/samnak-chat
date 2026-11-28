@@ -4,6 +4,7 @@ import { chatEn, chatTh } from "./chat-messages";
 import { groupsEn, groupsTh } from "./groups-messages";
 import { helpdeskEn, helpdeskTh } from "./helpdesk-messages";
 import { notifyEn, notifyTh } from "./notify-messages";
+import { projectEn, projectTh } from "./project-messages";
 import { taskEn, taskTh } from "./task-messages";
 import { uiEn, uiTh } from "./ui-messages";
 
@@ -14,6 +15,7 @@ export const messages = {
     ...auditTh,
     ...taskTh,
     ...approvalTh,
+    ...projectTh,
     ...helpdeskTh,
     ...groupsTh,
     ...uiTh,
@@ -187,6 +189,7 @@ export const messages = {
     ...auditEn,
     ...taskEn,
     ...approvalEn,
+    ...projectEn,
     ...helpdeskEn,
     ...groupsEn,
     ...uiEn,

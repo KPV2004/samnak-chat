@@ -53,8 +53,9 @@ func (f fakeRoles) Role(_ context.Context, workspaceID, userID string) (app.Role
 // memRepo is a small in-memory usecase.Repository: the handlers are what is
 // under test here, the SQL has its own tests.
 type memRepo struct {
-	mu    sync.Mutex
-	tasks map[string]domain.Task
+	mu          sync.Mutex
+	tasks       map[string]domain.Task
+	attachments map[string]domain.Attachment
 }
 
 func (r *memRepo) Insert(_ context.Context, t domain.Task) (domain.Task, error) {
@@ -94,12 +95,31 @@ func (r *memRepo) List(_ context.Context, workspaceID string, f usecase.Filter, 
 	var out []domain.Task
 	for _, t := range r.tasks {
 		if t.WorkspaceID != workspaceID || (f.AssigneeID != "" && t.AssigneeID != f.AssigneeID) || (f.CreatorID != "" && t.CreatorID != f.CreatorID) ||
-			(len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status)) || (afterID != "" && t.ID >= afterID) {
+			(f.ProjectID != "" && t.ProjectID != f.ProjectID) || (f.ColumnID != "" && t.ProjectColumnID != f.ColumnID) ||
+			(f.ProjectID != "" && f.AfterPosition != nil && !afterCard(t, *f.AfterPosition, afterID)) ||
+			(len(f.Statuses) > 0 && !slices.Contains(f.Statuses, t.Status)) ||
+			((f.ProjectID == "" && f.ColumnID == "") && afterID != "" && t.ID >= afterID) {
 			continue
 		}
 		out = append(out, t)
 	}
-	slices.SortFunc(out, func(a, b domain.Task) int { return strings.Compare(b.ID, a.ID) })
+	if f.ProjectID != "" {
+		slices.SortFunc(out, func(a, b domain.Task) int {
+			pa, pb := 1<<30, 1<<30
+			if a.ProjectPosition != nil {
+				pa = *a.ProjectPosition
+			}
+			if b.ProjectPosition != nil {
+				pb = *b.ProjectPosition
+			}
+			if pa != pb {
+				return pa - pb
+			}
+			return strings.Compare(b.ID, a.ID)
+		})
+	} else {
+		slices.SortFunc(out, func(a, b domain.Task) int { return strings.Compare(b.ID, a.ID) })
+	}
 	if len(out) > limit {
 		out = out[:limit]
 	}
@@ -144,7 +164,7 @@ func newEnv(t *testing.T) *env {
 // the handlers write to, so a test can change the first and watch the second.
 func newEnvWith(t *testing.T, events usecase.Events, log *slog.Logger) *env {
 	t.Helper()
-	repo := &memRepo{tasks: map[string]domain.Task{}}
+	repo := &memRepo{tasks: map[string]domain.Task{}, attachments: map[string]domain.Attachment{}}
 	uc := usecase.New(usecase.Deps{
 		Tx: noopTx{}, Repo: repo, Events: events,
 		Channels: readers{ch + "/" + alice: true, ch + "/" + bob: true, ch + "/" + admin: true, ch + "/" + carol: true, ch2 + "/" + admin: true},
@@ -194,8 +214,14 @@ type taskBody struct {
 	DueAt           *string `json:"due_at"`
 	Priority        string  `json:"priority"`
 	Status          string  `json:"status"`
-	CreatedAt       string  `json:"created_at"`
-	UpdatedAt       string  `json:"updated_at"`
+	ProjectID       *string `json:"project_id"`
+	ProjectColumnID *string `json:"project_column_id"`
+	ProjectPosition *int    `json:"project_position"`
+	Attachments     []struct {
+		ID string `json:"id"`
+	} `json:"attachments"`
+	CreatedAt string `json:"created_at"`
+	UpdatedAt string `json:"updated_at"`
 }
 
 type pageBody struct {
@@ -540,5 +566,243 @@ func TestOpenAPIDescribesTheNullableFields(t *testing.T) {
 		if !slices.Contains(types, any("null")) {
 			t.Errorf("%s type = %v, want it to allow null", f, update.Properties[f].Type)
 		}
+	}
+}
+
+func (r *memRepo) ListCardsInColumn(_ context.Context, workspaceID, projectID, columnID string) ([]domain.Task, error) {
+	var out []domain.Task
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && t.ProjectID == projectID && t.ProjectColumnID == columnID {
+			out = append(out, t)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) UpdateCard(_ context.Context, workspaceID, taskID, columnID string, position *int, status domain.Status, now time.Time) error {
+	t, ok := r.tasks[taskID]
+	if !ok || t.WorkspaceID != workspaceID {
+		return fmt.Errorf("task %q: %w", taskID, app.ErrNotFound)
+	}
+	t.ProjectColumnID = columnID
+	t.ProjectPosition = position
+	if status != "" {
+		t.Status = status
+	}
+	t.UpdatedAt = now
+	r.tasks[taskID] = t
+	return nil
+}
+
+func (r *memRepo) ListProjectIDsForUser(_ context.Context, workspaceID, userID string) ([]string, error) {
+	seen := map[string]bool{}
+	var out []string
+	for _, t := range r.tasks {
+		if t.WorkspaceID != workspaceID || t.ProjectID == "" {
+			continue
+		}
+		if t.CreatorID == userID || t.AssigneeID == userID {
+			if !seen[t.ProjectID] {
+				seen[t.ProjectID] = true
+				out = append(out, t.ProjectID)
+			}
+		}
+	}
+	return out, nil
+}
+
+// afterCard reports whether t sorts after the (position, id) cursor.
+func afterCard(t domain.Task, position int, id string) bool {
+	p := 2147483647
+	if t.ProjectPosition != nil {
+		p = *t.ProjectPosition
+	}
+	if p != position {
+		return p > position
+	}
+	return t.ID > id
+}
+
+func TestListByProjectPagesWithAnOpaqueCursor(t *testing.T) {
+	e := newEnv(t)
+	const project = "0193f0f0-0000-7000-8000-0000000000f1"
+	const column = "0193f0f0-0000-7000-8000-0000000000f2"
+	for i := range 5 {
+		title := fmt.Sprintf("c%d", i)
+		made := e.create("alice", map[string]any{"channel_id": ch, "title": title})
+		task := e.repo.tasks[made.ID]
+		task.ProjectID, task.ProjectColumnID = project, column
+		pos := i
+		task.ProjectPosition = &pos
+		e.repo.tasks[task.ID] = task
+	}
+	var got []string
+	cursor := ""
+	for page := 0; page < 3; page++ {
+		q := "/items?project_id=" + project + "&project_column_id=" + column + "&limit=2"
+		if cursor != "" {
+			q += "&cursor=" + cursor
+		}
+		r := e.do(http.MethodGet, q, "alice", nil)
+		if r.Code != 200 {
+			t.Fatalf("page %d = %d %s", page, r.Code, r.Body)
+		}
+		var body pageBody
+		r.decode(t, &body)
+		for _, item := range body.Items {
+			got = append(got, item.Title)
+		}
+		if body.NextCursor == nil {
+			break
+		}
+		cursor = *body.NextCursor
+	}
+	if strings.Join(got, ",") != "c0,c1,c2,c3,c4" {
+		t.Fatalf("paged order = %v", got)
+	}
+	// A cursor from another column is refused.
+	const other = "0193f0f0-0000-7000-8000-0000000000f3"
+	r := e.do(http.MethodGet, "/items?project_id="+project+"&project_column_id="+other+"&cursor="+cursor, "alice", nil)
+	if r.Code != 400 {
+		t.Fatalf("foreign cursor = %d, want 400", r.Code)
+	}
+}
+
+func TestListByProjectReturnsPlacementAndPositionOrder(t *testing.T) {
+	e := newEnv(t)
+	const project = "0193f0f0-0000-7000-8000-0000000000e1"
+	const column = "0193f0f0-0000-7000-8000-0000000000e2"
+	var made []taskBody
+	for i, title := range []string{"first", "second", "third"} {
+		made = append(made, e.create("alice", map[string]any{"channel_id": ch, "title": title}))
+		task := e.repo.tasks[made[i].ID]
+		task.ProjectID, task.ProjectColumnID = project, column
+		// Stored in the reverse of the order the API must answer.
+		pos := 2 - i
+		task.ProjectPosition = &pos
+		e.repo.tasks[task.ID] = task
+	}
+	r := e.do(http.MethodGet, "/items?project_id="+project+"&project_column_id="+column, "alice", nil)
+	var got pageBody
+	r.decode(t, &got)
+	if r.Code != 200 {
+		t.Fatalf("list = %d %s", r.Code, r.Body)
+	}
+	if len(got.Items) != 3 {
+		t.Fatalf("items = %d, want 3: %s", len(got.Items), r.Body)
+	}
+	want := []string{"third", "second", "first"}
+	for i, item := range got.Items {
+		if item.Title != want[i] {
+			t.Fatalf("order = %v", got.Items)
+		}
+		if item.ProjectID == nil || *item.ProjectID != project || item.ProjectColumnID == nil || *item.ProjectColumnID != column {
+			t.Fatalf("placement missing on %s: %s", item.Title, r.Body)
+		}
+		if item.ProjectPosition == nil || *item.ProjectPosition != i {
+			t.Fatalf("%s position = %v, want %d", item.Title, item.ProjectPosition, i)
+		}
+	}
+}
+
+func (r *memRepo) ListProjectCardRefs(_ context.Context, workspaceID string, projectIDs []string) ([]usecase.ProjectCardRef, error) {
+	want := map[string]bool{}
+	for _, id := range projectIDs {
+		want[id] = true
+	}
+	var out []usecase.ProjectCardRef
+	for _, t := range r.tasks {
+		if t.WorkspaceID == workspaceID && want[t.ProjectID] {
+			out = append(out, usecase.ProjectCardRef{ProjectID: t.ProjectID, ChannelID: t.ChannelID})
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) InsertAttachment(_ context.Context, a domain.Attachment) (domain.Attachment, error) {
+	r.attachments[a.ID] = a
+	return a, nil
+}
+
+func (r *memRepo) Attachment(_ context.Context, workspaceID, attachmentID string) (domain.Attachment, error) {
+	a, ok := r.attachments[attachmentID]
+	if !ok || a.WorkspaceID != workspaceID {
+		return domain.Attachment{}, fmt.Errorf("attachment: %w", app.ErrNotFound)
+	}
+	return a, nil
+}
+
+func (r *memRepo) AttachmentsByIDs(_ context.Context, workspaceID string, ids []string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) AttachmentsOf(_ context.Context, taskID string) ([]domain.Attachment, error) {
+	var out []domain.Attachment
+	for _, a := range r.attachments {
+		if a.TaskID == taskID {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+func (r *memRepo) ReplaceTaskAttachments(_ context.Context, workspaceID, taskID string, ids []string) error {
+	want := map[string]bool{}
+	for _, id := range ids {
+		want[id] = true
+	}
+	for id, a := range r.attachments {
+		if a.TaskID == taskID {
+			a.TaskID = ""
+			r.attachments[id] = a
+		}
+	}
+	for _, id := range ids {
+		if a, ok := r.attachments[id]; ok && a.WorkspaceID == workspaceID {
+			a.TaskID = taskID
+			r.attachments[id] = a
+		}
+	}
+	return nil
+}
+
+func (r *memRepo) NextCardPosition(_ context.Context, columnID string) (int, error) {
+	next := 0
+	for _, t := range r.tasks {
+		if t.ProjectColumnID == columnID && t.ProjectPosition != nil && *t.ProjectPosition >= next {
+			next = *t.ProjectPosition + 1
+		}
+	}
+	return next, nil
+}
+
+func (r *memRepo) LockCardColumn(_ context.Context, _ string) error { return nil }
+
+func TestPatchReplacesAttachmentIDs(t *testing.T) {
+	e := newEnv(t)
+	task := e.create("alice", map[string]any{"channel_id": ch, "title": "one"})
+	e.repo.attachments["0193f0f0-0000-7000-8000-0000000000aa"] = domain.Attachment{
+		ID: "0193f0f0-0000-7000-8000-0000000000aa", WorkspaceID: ws, UploaderID: alice,
+		FileName: "a.txt", Size: 10, MimeType: "text/plain",
+	}
+	r := e.do(http.MethodPatch, "/items/"+task.ID, "alice", map[string]any{
+		"attachment_ids": []string{"0193f0f0-0000-7000-8000-0000000000aa"},
+	})
+	var got taskBody
+	r.decode(t, &got)
+	if r.Code != 200 || len(got.Attachments) != 1 || got.Attachments[0].ID != "0193f0f0-0000-7000-8000-0000000000aa" {
+		t.Fatalf("patch = %d %s", r.Code, r.Body)
+	}
+	r = e.do(http.MethodPatch, "/items/"+task.ID, "alice", map[string]any{"attachment_ids": []string{}})
+	got = taskBody{}
+	r.decode(t, &got)
+	if r.Code != 200 || len(got.Attachments) != 0 {
+		t.Fatalf("clear = %d %s", r.Code, r.Body)
 	}
 }

@@ -19,6 +19,7 @@ const enSidebar = [
     items: [
       { text: "Messenger", link: "/guide/messenger" },
       { text: "Tasks", link: "/guide/tasks" },
+      { text: "Projects", link: "/guide/projects" },
       { text: "Approvals", link: "/guide/approvals" },
       { text: "Helpdesk", link: "/guide/helpdesk" },
       { text: "Notifications", link: "/guide/notifications" },
@@ -55,6 +56,7 @@ const thSidebar = [
     items: [
       { text: "แชท (Messenger)", link: "/th/guide/messenger" },
       { text: "งาน", link: "/th/guide/tasks" },
+      { text: "โปรเจกต์", link: "/th/guide/projects" },
       { text: "คำขออนุมัติ", link: "/th/guide/approvals" },
       { text: "ศูนย์ช่วยเหลือ", link: "/th/guide/helpdesk" },
       { text: "การแจ้งเตือน", link: "/th/guide/notifications" },

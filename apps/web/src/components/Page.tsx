@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
 import { cn } from "@/lib/utils";
 
-const widths = { narrow: "max-w-xl", default: "max-w-4xl", wide: "max-w-6xl" } as const;
+const widths = { narrow: "max-w-xl", default: "max-w-4xl", wide: "" } as const;
 
 /**
- * The frame of a redesigned page: a centred column, the page title and room for page-level actions.
+ * The frame of a redesigned page: content starts beside the sidebar, with the page title and room
+ * for page-level actions. Only narrow forms cap their width; a wide page fills the pane.
  * It sets `data-page`, which drops the bottom margin of the fields and errors inside it and tells the
  * shell not to pad the page twice. Use it as the page's root element and build the rest from components/ui.
  */
@@ -24,7 +25,7 @@ export function Page({
   children: ReactNode;
 }) {
   return (
-    <div data-page className={cn("mx-auto grid w-full gap-6 p-4 md:p-6", widths[width], className)}>
+    <div data-page className={cn("grid w-full gap-6 p-4 md:p-6", widths[width], className)}>
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="grid gap-1">
           <h1 className="text-xl font-semibold">{title}</h1>

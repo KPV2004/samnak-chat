@@ -5,7 +5,7 @@ Thank you for helping with Samnak Chat. This file covers how to set up, what the
 ## Before you start
 
 1. Read [`docs/architecture.md`](docs/architecture.md), especially section 4 (dependency rules) and section 5 (modules).
-2. Read [`AGENTS.md`](AGENTS.md). It sets the roles and the rules for work done by agents, and the hard rules below come from it.
+2. Read [`AGENTS.md`](AGENTS.md) and [`docs/development-policy.md`](docs/development-policy.md). They set the roles, the rules for work done by agents, and the development policy.
 3. Pick an open task from [`tasks/todo.md`](tasks/todo.md). Use one branch per task: `task/<id>-<slug>`.
 4. Use [Conventional Commits](https://www.conventionalcommits.org/) and cite the task: `feat(platform): in-memory event bus (M0-02)`.
 
@@ -34,6 +34,7 @@ make web        # web app on :5173
 | `make openapi` | Regenerate `apps/server/api/openapi.yaml` and the types in `packages/core` |
 | `make test` | `go test ./...` in `apps/server`, then `npm test` |
 | `make lint` | `go vet`, `golangci-lint` and `npm run lint` |
+| `make policy` | gofmt, vet, lint, tests and build; the local development-policy gate |
 | `npm run build` | Type-check and build the web app and the packages |
 | `bash scripts/coverage.sh [80]` | Print the coverage of every domain and use-case package, and fail below the minimum (NFR-12) |
 | `bash scripts/check-modules.sh <MODULES_ENABLED or unset> <optional modules>` | Start the server with one module set, then check `/healthz`, `/meta` and the routes of the optional modules |

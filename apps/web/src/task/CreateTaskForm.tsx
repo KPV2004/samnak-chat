@@ -1,4 +1,4 @@
-import type { Message, TaskPriority } from "@samnak/core";
+import type { Message, TaskFile, TaskPriority } from "@samnak/core";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { useState, type FormEvent } from "react";
@@ -16,6 +16,7 @@ import type { MessageKey } from "../i18n/messages";
 import { errorKey } from "../lib/errors";
 import { useChat } from "../state/chat";
 import { useTaskApi } from "./api";
+import { TaskFiles } from "../project/TaskFiles";
 
 const maxTitle = 200;
 const priorities: TaskPriority[] = ["low", "normal", "high"];
@@ -46,6 +47,8 @@ export function CreateTaskForm({ message, channelId, onDone }: Props) {
   const [titleError, setTitleError] = useState<MessageKey | null>(null);
   const [failed, setFailed] = useState<MessageKey | null>(null);
   const [saving, setSaving] = useState(false);
+  const [files, setFiles] = useState<TaskFile[]>([]);
+  const [uploadsBlocked, setUploadsBlocked] = useState(false);
 
   const members = useQuery({
     queryKey: ["chat-channel-members", channelId],
@@ -74,6 +77,7 @@ export function CreateTaskForm({ message, channelId, onDone }: Props) {
         ...(assigneeId ? { assignee_id: assigneeId } : {}),
         // The end of the chosen day, in the sender's time zone.
         ...(due ? { due_at: new Date(`${due}T23:59:59`).toISOString() } : {}),
+        ...(files.length > 0 ? { attachment_ids: files.map((file) => file.id) } : {}),
       });
       toast.success(t("task.created"));
       onDone();
@@ -143,17 +147,15 @@ export function CreateTaskForm({ message, channelId, onDone }: Props) {
                 />
               )}
             </Field>
-            <div className="grid gap-1">
-              <p className="m-0 text-sm font-medium">{t("task.files")}</p>
-              <p className="m-0 text-sm text-muted-foreground">{t("task.files.disabled")}</p>
-            </div>
+            <TaskFiles saved={[]} onChange={setFiles} onBlockedChange={setUploadsBlocked} />
           </MoreOptions>
+          {uploadsBlocked && <p className="m-0 text-xs text-muted-foreground">{t("project.task.filesSaveBlocked")}</p>}
           <FormError message={failed ? t(failed) : null} />
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onDone}>
               {t("cancel")}
             </Button>
-            <Button type="submit" disabled={saving}>
+            <Button type="submit" disabled={saving || uploadsBlocked}>
               {t("task.create")}
             </Button>
           </DialogFooter>

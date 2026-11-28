@@ -2,7 +2,7 @@ import type { Channel, Task, TaskDue, TaskStatus } from "@samnak/core";
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { ListChecks } from "lucide-react";
 import { useId, useState } from "react";
-import { Link, Navigate } from "react-router";
+import { Link, Navigate, useSearchParams } from "react-router";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Checkbox } from "@/components/ui/checkbox";
@@ -21,6 +21,7 @@ import { useSessionState } from "../state/session";
 import { useTaskApi } from "./api";
 import { taskStatusTones } from "./format";
 import { useMeta } from "../modules";
+import { TaskDetailSheet } from "../project/TaskDetailSheet";
 import { openStatuses, taskDues, taskStatuses, useTaskView } from "./view";
 
 const statuses = taskStatuses;
@@ -49,6 +50,19 @@ function TaskList() {
   const filterId = useId();
   // The filters live in the URL, so the sidebar's views, this toolbar, back and reload all agree.
   const [{ status, due, channelId }, setView] = useTaskView();
+  const [search, setSearch] = useSearchParams();
+
+  function openTask(id: string) {
+    const params = new URLSearchParams(search);
+    params.set("task", id);
+    setSearch(params);
+  }
+
+  function closeTask() {
+    const params = new URLSearchParams(search);
+    params.delete("task");
+    setSearch(params);
+  }
 
   const tasks = useInfiniteQuery({
     // A workspace has its own tasks, so its list is never shown for another.
@@ -159,16 +173,17 @@ function TaskList() {
       {shown.length > 0 && (
         <DataList>
           {shown.map((task) => (
-            <TaskRow key={task.id} task={task} channel={channels[task.channel_id]?.channel} />
+            <TaskRow key={task.id} task={task} channel={channels[task.channel_id]?.channel} onOpen={() => openTask(task.id)} />
           ))}
         </DataList>
       )}
       {tasks.hasNextPage && <LoadMore loading={tasks.isFetchingNextPage} onClick={() => void tasks.fetchNextPage()} />}
+      <TaskDetailSheet taskId={search.get("task")} onClose={closeTask} />
     </Page>
   );
 }
 
-function TaskRow({ task, channel }: { task: Task; channel: Channel | undefined }) {
+function TaskRow({ task, channel, onOpen }: { task: Task; channel: Channel | undefined; onOpen: () => void }) {
   const t = useT();
   const locale = useCurrentLocale();
   const chat = useChat();
@@ -176,9 +191,11 @@ function TaskRow({ task, channel }: { task: Task; channel: Channel | undefined }
   const tone = taskStatusTones[task.status];
   const due = task.due_at ? t("task.dueOn", { date: formatDateTime(task.due_at, locale) }) : t("task.noDue");
   return (
-    <DataRow>
+    <DataRow interactive>
       <div className="grid min-w-0 gap-0.5">
-        <p className="m-0 font-medium break-words">{task.title}</p>
+        <button type="button" className="m-0 text-left font-medium break-words hover:underline" onClick={onOpen}>
+          {task.title}
+        </button>
         <p className="m-0 text-xs text-muted-foreground">
           {due}
           {channel && (

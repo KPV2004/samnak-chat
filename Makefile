@@ -17,6 +17,8 @@ test:
 lint:
 	cd $(SERVER) && go vet ./... && golangci-lint run
 	npm run lint
+policy:   ## run gofmt/vet/lint/test/build policy gates
+	scripts/policy-check.sh
 openapi:   ## regenerate api/openapi.yaml and packages/core types
 	cd $(SERVER) && go run ./cmd/server openapi > api/openapi.yaml
 	npm run gen:api -w packages/core

@@ -24,6 +24,9 @@ type CreateInput struct {
 	SourceChannelID string
 	// AttachmentIDs are files from RequestUpload that the requester uploaded.
 	AttachmentIDs []string
+	// ProjectID links the ticket to a board; agents of the queue and admins
+	// only (P5). Empty means none.
+	ProjectID string
 }
 
 // Create stores a ticket in the queue of its category, numbers it within that
@@ -48,6 +51,11 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	if cat.ArchivedAt != nil {
 		return domain.Ticket{}, invalid("category is archived")
 	}
+	if in.ProjectID != "" {
+		if err := s.checkProjectLink(ctx, p, cat.QueueID, in.ProjectID); err != nil {
+			return domain.Ticket{}, err
+		}
+	}
 	if err := s.checkQueueOpen(ctx, p.WorkspaceID, cat.QueueID); err != nil {
 		return domain.Ticket{}, err
 	}
@@ -56,6 +64,7 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	in2 := domain.NewTicketInput{
 		WorkspaceID: p.WorkspaceID, QueueID: cat.QueueID, CategoryID: cat.ID, RequesterID: p.UserID,
 		Title: in.Title, Description: in.Description, Priority: in.Priority, SourceChannelID: in.SourceChannelID,
+		ProjectID: in.ProjectID,
 	}
 	if in.SourceMessageID != "" {
 		msg, err := s.readSource(ctx, p, in.SourceMessageID)
@@ -160,4 +169,26 @@ func ref(t domain.Ticket) domain.TicketRef {
 	return domain.TicketRef{
 		WorkspaceID: t.WorkspaceID, TicketID: t.ID, QueueID: t.QueueID, Key: t.Key, RequesterID: t.RequesterID,
 	}
+}
+
+// checkProjectLink validates a ticket-to-board link: the caller must be an
+// agent of the queue or an admin, and the board must exist (P5).
+func (s *Service) checkProjectLink(ctx context.Context, p app.Principal, queueID, projectID string) error {
+	if !validID(projectID) {
+		return fmt.Errorf("project %q: %w", projectID, app.ErrNotFound)
+	}
+	admin := s.isAdmin(p)
+	if !admin {
+		agent, err := s.d.Repo.IsAgent(ctx, p.WorkspaceID, queueID, p.UserID)
+		if err != nil {
+			return err
+		}
+		if !agent {
+			return fmt.Errorf("only agents of the queue or admins link a ticket to a board: %w", app.ErrForbidden)
+		}
+	}
+	if s.d.Projects == nil {
+		return fmt.Errorf("projects are not available: %w", app.ErrInvalid)
+	}
+	return s.d.Projects.Exists(ctx, p.WorkspaceID, projectID)
 }

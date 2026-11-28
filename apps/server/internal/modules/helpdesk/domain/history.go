@@ -10,6 +10,8 @@ const (
 	ActionAssigned        Action = "assigned"
 	ActionStatusChanged   Action = "status_changed"
 	ActionPriorityChanged Action = "priority_changed"
+	// ActionProjectChanged records a link to or unlink from a board (P5).
+	ActionProjectChanged  Action = "project_changed"
 	ActionCategoryChanged Action = "category_changed"
 	ActionCommented       Action = "commented"
 )

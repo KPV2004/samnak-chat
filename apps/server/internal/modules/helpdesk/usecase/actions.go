@@ -14,6 +14,9 @@ import (
 type EditInput struct {
 	Priority   *domain.Priority
 	CategoryID *string
+	// ProjectSet replaces the link; ProjectID empty clears it (P5).
+	ProjectSet bool
+	ProjectID  string
 }
 
 // lockVisible locks the ticket for the rest of the transaction and returns it
@@ -209,6 +212,18 @@ func (s *Service) Edit(ctx context.Context, p app.Principal, id string, in EditI
 			t.Priority, t.UpdatedAt = *in.Priority, now
 			changed = true
 			if err := s.record(ctx, t, p.UserID, domain.ActionPriorityChanged, string(from), string(t.Priority), false, now); err != nil {
+				return err
+			}
+		}
+		if in.ProjectSet && in.ProjectID != t.ProjectID {
+			if in.ProjectID != "" {
+				if err := s.checkProjectLink(ctx, p, t.QueueID, in.ProjectID); err != nil {
+					return err
+				}
+			}
+			t.ProjectID, t.UpdatedAt = in.ProjectID, now
+			changed = true
+			if err := s.record(ctx, t, p.UserID, domain.ActionProjectChanged, "", t.ProjectID, false, now); err != nil {
 				return err
 			}
 		}

@@ -370,7 +370,7 @@ func ticketParams(t domain.Ticket) (gen.InsertTicketParams, error) {
 		src string
 	}{
 		{&p.AssigneeID, t.AssigneeID}, {&p.SourceChannelID, t.SourceChannelID}, {&p.SourceMessageID, t.SourceMessageID},
-		{&p.MessageID, t.MessageID}, {&p.QueueMessageID, t.QueueMessageID},
+		{&p.MessageID, t.MessageID}, {&p.QueueMessageID, t.QueueMessageID}, {&p.ProjectID, t.ProjectID},
 	} {
 		if *f.dst, err = optID(f.src); err != nil {
 			return gen.InsertTicketParams{}, err
@@ -439,7 +439,7 @@ func toTicket(row gen.HelpdeskTicket, prefix string) domain.Ticket {
 		Title: row.Title, Description: row.Description, RequesterID: row.RequesterID.String(),
 		AssigneeID: str(row.AssigneeID), Status: domain.Status(row.Status), Priority: domain.Priority(row.Priority),
 		SourceChannelID: str(row.SourceChannelID), SourceMessageID: str(row.SourceMessageID),
-		MessageID: str(row.MessageID), QueueMessageID: str(row.QueueMessageID),
+		MessageID: str(row.MessageID), QueueMessageID: str(row.QueueMessageID), ProjectID: str(row.ProjectID),
 		ResolvedAt: utc(row.ResolvedAt), ClosedAt: utc(row.ClosedAt),
 		CreatedAt: row.CreatedAt.UTC(), UpdatedAt: row.UpdatedAt.UTC(),
 	}
@@ -483,7 +483,7 @@ func (r *Repo) ListTickets(ctx context.Context, f usecase.TicketFilter) ([]domai
 	for _, opt := range []struct {
 		dst **uuid.UUID
 		src string
-	}{{&p.QueueID, f.QueueID}, {&p.AssigneeID, f.AssigneeID}, {&p.RequesterID, f.RequesterID}, {&p.BeforeID, f.BeforeID}} {
+	}{{&p.QueueID, f.QueueID}, {&p.AssigneeID, f.AssigneeID}, {&p.RequesterID, f.RequesterID}, {&p.ProjectID, f.ProjectID}, {&p.BeforeID, f.BeforeID}} {
 		if *opt.dst, err = optID(opt.src); err != nil {
 			return nil, err
 		}
@@ -570,7 +570,7 @@ func (r *Repo) UpdateTicket(ctx context.Context, t domain.Ticket) error {
 	}
 	p := gen.UpdateTicketParams{
 		Status: string(t.Status), Priority: string(t.Priority), ResolvedAt: utc(t.ResolvedAt), ClosedAt: utc(t.ClosedAt),
-		UpdatedAt: t.UpdatedAt.UTC(),
+		ProjectID: func() *uuid.UUID { v, _ := optID(t.ProjectID); return v }(), UpdatedAt: t.UpdatedAt.UTC(),
 	}
 	for _, f := range []struct {
 		dst *uuid.UUID
@@ -826,6 +826,70 @@ func (r *Repo) AttachmentsOf(ctx context.Context, ticketID string) ([]domain.Att
 	out := make([]domain.Attachment, len(rows))
 	for i, row := range rows {
 		out[i] = toAttachment(row)
+	}
+	return out, nil
+}
+
+// CountProjectTickets counts the tickets of each board that the caller may
+// see, using the same visibility as ListTickets.
+func (r *Repo) CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error) {
+	qs, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := id(userID)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, 0, len(projectIDs))
+	for _, raw := range projectIDs {
+		pid, err := id(raw)
+		if err != nil {
+			return nil, err
+		}
+		ids = append(ids, pid)
+	}
+	rows, err := qs.CountProjectTickets(ctx, gen.CountProjectTicketsParams{WorkspaceID: wid, ProjectIds: ids, IsAdmin: admin, UserID: uid})
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(rows))
+	for _, row := range rows {
+		if row.ProjectID != nil {
+			out[row.ProjectID.String()] = int(row.N)
+		}
+	}
+	return out, nil
+}
+
+// ListTicketProjectIDsForUser returns the boards that hold tickets the user
+// opened, for the guest visibility rule.
+func (r *Repo) ListTicketProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	qs, err := r.q(ctx)
+	if err != nil {
+		return nil, err
+	}
+	wid, err := id(workspaceID)
+	if err != nil {
+		return nil, err
+	}
+	uid, err := id(userID)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := qs.ListTicketProjectIDsForUser(ctx, gen.ListTicketProjectIDsForUserParams{WorkspaceID: wid, UserID: uid})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]string, 0, len(rows))
+	for _, row := range rows {
+		if row != nil {
+			out = append(out, row.String())
+		}
 	}
 	return out, nil
 }

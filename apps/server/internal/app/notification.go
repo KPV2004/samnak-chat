@@ -80,3 +80,34 @@ func (r *NotificationRules) Rules() map[string][]NotificationRule {
 type NoopNotificationRegistry struct{}
 
 func (NoopNotificationRegistry) On(string, NotificationRule) {}
+
+// ProjectCards is what the project module uses to keep cards consistent when
+// a column is deleted. The task module provides it.
+type ProjectCards interface {
+	MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID, actorID string) error
+}
+
+// ProjectMembership answers which boards a user works on. The task module
+// provides it so a guest sees only the boards that hold their own tasks.
+type ProjectMembership interface {
+	ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error)
+}
+
+// ProjectTaskCounter counts the cards of boards that a viewer may see. The
+// task module provides it so the count never leaks work in unreadable
+// channels.
+type ProjectTaskCounter interface {
+	CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error)
+}
+
+// ProjectTicketCounter counts the tickets of boards that a viewer may see. The
+// helpdesk module provides it.
+type ProjectTicketCounter interface {
+	CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error)
+}
+
+// ProjectTicketMembership answers which boards hold tickets a user may open.
+// The helpdesk module provides it, so a guest sees boards with their tickets.
+type ProjectTicketMembership interface {
+	ProjectsWithUserTickets(ctx context.Context, workspaceID, userID string) ([]string, error)
+}

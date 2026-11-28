@@ -15,5 +15,7 @@ export default defineConfig({
     environment: "jsdom",
     globals: true,
     setupFiles: ["./src/test-setup.ts"],
+    // The jsdom tests are memory-heavy; 65 parallel workers made unrelated tests time out.
+    maxWorkers: 2,
   },
 });

@@ -14,6 +14,7 @@ import (
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/helpdesk/adapter/postgres"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/helpdesk/migrations"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/helpdesk/usecase"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/workspace"
 )
 
@@ -41,7 +42,25 @@ func (*Module) Name() string { return "helpdesk" }
 func (*Module) Requires() []string { return nil }
 
 // Provide exposes nothing: other modules listen to the events in events.go.
-func (*Module) Provide(*app.Services) {}
+func (m *Module) Provide(s *app.Services) {
+	app.Provide[app.ProjectTicketCounter](s, ticketsPort{m: m})
+	app.Provide[app.ProjectTicketMembership](s, ticketMembersPort{m: m})
+}
+
+// ticketsPort resolves the use case on every call: Provide runs before Init.
+type ticketsPort struct{ m *Module }
+
+func (t ticketsPort) CountProjectTickets(ctx context.Context, workspaceID, userID string, admin bool, projectIDs []string) (map[string]int, error) {
+	return t.m.uc.CountProjectTicketsFor(ctx, workspaceID, userID, admin, projectIDs)
+}
+
+// projects adapts the project module's lookup to the use case port.
+type projects struct{ l project.ProjectLookup }
+
+func (p projects) Exists(ctx context.Context, workspaceID, projectID string) error {
+	_, err := p.l.Project(ctx, workspaceID, projectID)
+	return err
+}
 
 // Init builds the use cases and registers the admin action with workspace
 // (owners and admins). It does no I/O: with no "db" in d.Platform (the openapi
@@ -76,6 +95,9 @@ func (m *Module) Init(d *app.Deps) error {
 	// dependency stays nil.
 	if r, ok := app.Lookup[app.MessageReader](d.Services); ok {
 		deps.Messages = r
+	}
+	if lookup, ok := app.Lookup[project.ProjectLookup](d.Services); ok {
+		deps.Projects = projects{lookup}
 	}
 	m.uc = usecase.New(deps)
 	if d.Bus != nil {
@@ -176,4 +198,12 @@ func (n names) Names(ctx context.Context, ids []string) map[string]string {
 		out[u.ID] = u.DisplayName
 	}
 	return out
+}
+
+// ticketMembersPort resolves the use case on every call: Provide runs before
+// Init.
+type ticketMembersPort struct{ m *Module }
+
+func (t ticketMembersPort) ProjectsWithUserTickets(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return t.m.uc.ProjectsWithUserTickets(ctx, workspaceID, userID)
 }

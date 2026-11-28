@@ -23,7 +23,7 @@ export type ApprovalAttachmentUrl = Schemas["ApprovalAttachmentURLOutputBody"];
 export type Group = Schemas["Group"];
 export type GroupMember = Schemas["GroupMember"];
 /** One entry of the replacement set sent to `PUT /workspace/groups/{id}/members`. */
-export type GroupMemberInput = Schemas["Item"];
+export type GroupMemberInput = Schemas["SetGroupMembersInputBody"]["members"][number];
 
 export interface ListApprovalsParams {
   /** requester: my requests; approver: waiting for me; both when omitted. */

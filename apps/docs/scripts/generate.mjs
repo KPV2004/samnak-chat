@@ -13,7 +13,7 @@ const repoBlob = "https://github.com/KPV2004/samnak-chat/blob/main/";
 
 // Groups of the API reference, in the order the page shows them. An operation
 // with a tag not listed here still appears, at the end.
-const moduleOrder = ["auth", "workspace", "chat", "notify", "task", "approval", "helpdesk", "meta"];
+const moduleOrder = ["auth", "workspace", "chat", "notify", "task", "project", "approval", "helpdesk", "meta"];
 const methods = ["get", "post", "put", "patch", "delete"];
 
 const apiText = {
@@ -44,6 +44,7 @@ const apiText = {
       chat: "Chat (chat)",
       notify: "Notifications (notify)",
       task: "Tasks (task)",
+      project: "Projects (project)",
       approval: "Approvals (approval)",
       helpdesk: "Helpdesk (helpdesk)",
       meta: "Server information (meta)",
@@ -76,6 +77,7 @@ const apiText = {
       chat: "แชท (chat)",
       notify: "การแจ้งเตือน (notify)",
       task: "งาน (task)",
+      project: "โปรเจกต์ (project)",
       approval: "คำขออนุมัติ (approval)",
       helpdesk: "ศูนย์ช่วยเหลือ (helpdesk)",
       meta: "ข้อมูลเซิร์ฟเวอร์ (meta)",

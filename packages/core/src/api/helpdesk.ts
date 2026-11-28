@@ -28,6 +28,8 @@ export interface ListTicketsParams {
   status?: TicketStatus[];
   /** `me`, `none`, or a user id. */
   assignee?: string;
+  /** Only tickets linked to this board. */
+  project_id?: string;
   /** `me`: the tickets I opened. */
   requester?: "me";
   /** `next_cursor` of the previous page. */
@@ -79,6 +81,7 @@ export function createHelpdeskApi(client: ApiClient): HelpdeskApi {
         status: params.status?.join(","),
         assignee: params.assignee,
         requester: params.requester,
+        project_id: params.project_id,
         cursor: params.cursor,
         limit: params.limit,
       })

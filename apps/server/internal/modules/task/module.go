@@ -11,6 +11,7 @@ import (
 
 	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/auth"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project"
 	httpadapter "github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/adapter/http"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/adapter/postgres"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task/migrations"
@@ -46,8 +47,20 @@ func (*Module) Name() string { return "task" }
 // every service the module needs from them has a safe fallback.
 func (*Module) Requires() []string { return nil }
 
-// Provide exposes nothing: other modules listen for events.
-func (*Module) Provide(*app.Services) {}
+// Provide exposes the card port the project module uses to move cards when a
+// column is deleted.
+func (m *Module) Provide(s *app.Services) {
+	app.Provide[app.ProjectCards](s, cardsPort{m: m})
+	app.Provide[app.ProjectMembership](s, membershipPort{m: m})
+	app.Provide[app.ProjectTaskCounter](s, counterPort{m: m})
+}
+
+// cardsPort resolves the use case on every call: Provide runs before Init.
+type cardsPort struct{ m *Module }
+
+func (c cardsPort) MoveCards(ctx context.Context, workspaceID, projectID, fromColumnID, toColumnID, actorID string) error {
+	return c.m.uc.MoveCards(ctx, workspaceID, projectID, fromColumnID, toColumnID, actorID)
+}
 
 // Init builds the use cases and registers what the module adds to others: the
 // card kind, the command and message action in chat, the notification rules
@@ -63,7 +76,7 @@ func (m *Module) Init(d *app.Deps) error {
 	pool, _ := d.Platform["db"].(*pgxpool.Pool)
 
 	deps := usecase.Deps{
-		Tx: d.Tx, Repo: postgres.New(pool), Events: publisher{bus: d.Bus}, Log: m.log, Now: time.Now,
+		Tx: d.Tx, Repo: postgres.New(pool), Events: publisher{bus: d.Bus}, Log: m.log, Now: time.Now, Storage: d.Storage,
 	}
 	if access, ok := app.Lookup[app.ChannelAccess](d.Services); ok {
 		deps.Channels = access
@@ -78,6 +91,9 @@ func (m *Module) Init(d *app.Deps) error {
 		dir = v
 	}
 	deps.Directory = directory{dir}
+	if lookup, ok := app.Lookup[project.ProjectLookup](d.Services); ok {
+		deps.Boards = boards{lookup}
+	}
 	if cards, ok := app.Lookup[app.CardRegistry](d.Services); ok {
 		cards.Register(app.CardKind{Kind: usecase.CardKind, Module: m.Name()})
 		deps.Cards = cards
@@ -194,4 +210,42 @@ func (m *Module) notifyDue(kind usecase.DueKind) app.NotificationRule {
 // dueScan is the task.due_scan job handler. It ignores its args.
 func (m *Module) dueScan(ctx context.Context, _ json.RawMessage) error {
 	return m.uc.DueScan(ctx)
+}
+
+// boards adapts the project module's lookup to the use case port.
+type boards struct{ l project.ProjectLookup }
+
+func (b boards) Project(ctx context.Context, workspaceID, projectID string) error {
+	_, err := b.l.Project(ctx, workspaceID, projectID)
+	return err
+}
+
+func (b boards) Column(ctx context.Context, workspaceID, projectID, columnID string) (usecase.BoardColumn, error) {
+	c, err := b.l.Column(ctx, workspaceID, projectID, columnID)
+	if err != nil {
+		return usecase.BoardColumn{}, err
+	}
+	return usecase.BoardColumn{ID: c.ID, Position: c.Position, StatusKey: c.StatusKey}, nil
+}
+
+func (b boards) FirstColumnForStatus(ctx context.Context, workspaceID, projectID, statusKey string) (usecase.BoardColumn, bool, error) {
+	c, found, err := b.l.FirstColumnForStatus(ctx, workspaceID, projectID, statusKey)
+	if err != nil || !found {
+		return usecase.BoardColumn{}, found, err
+	}
+	return usecase.BoardColumn{ID: c.ID, Position: c.Position, StatusKey: c.StatusKey}, true, nil
+}
+
+// membershipPort resolves the use case on every call: Provide runs before Init.
+type membershipPort struct{ m *Module }
+
+func (p membershipPort) ProjectsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return p.m.uc.ProjectIDsForUser(ctx, workspaceID, userID)
+}
+
+// counterPort resolves the use case on every call: Provide runs before Init.
+type counterPort struct{ m *Module }
+
+func (c counterPort) CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error) {
+	return c.m.uc.CountProjectTasks(ctx, workspaceID, userID, projectIDs)
 }

@@ -81,10 +81,12 @@ type Ticket struct {
 	// in the agents' channel. Both are set once the cards are posted.
 	MessageID      string
 	QueueMessageID string
-	ResolvedAt     *time.Time
-	ClosedAt       *time.Time
-	CreatedAt      time.Time
-	UpdatedAt      time.Time
+	// ProjectID is the board the ticket is linked to, if any (P5).
+	ProjectID  string
+	ResolvedAt *time.Time
+	ClosedAt   *time.Time
+	CreatedAt  time.Time
+	UpdatedAt  time.Time
 }
 
 // TicketKey is the human key of a ticket: the prefix and the number padded to
@@ -104,6 +106,7 @@ type NewTicketInput struct {
 	Priority        Priority // empty means normal
 	SourceChannelID string
 	SourceMessageID string
+	ProjectID       string
 }
 
 // NewTicket builds a new, unassigned ticket with a checked title, description
@@ -131,7 +134,7 @@ func NewTicket(in NewTicketInput, id string, now time.Time) (Ticket, error) {
 	return Ticket{
 		ID: id, WorkspaceID: in.WorkspaceID, QueueID: in.QueueID, CategoryID: in.CategoryID,
 		Title: title, Description: in.Description, RequesterID: in.RequesterID,
-		Status: StatusNew, Priority: pr, SourceChannelID: in.SourceChannelID, SourceMessageID: in.SourceMessageID,
+		Status: StatusNew, Priority: pr, SourceChannelID: in.SourceChannelID, SourceMessageID: in.SourceMessageID, ProjectID: in.ProjectID,
 		CreatedAt: now, UpdatedAt: now,
 	}, nil
 }

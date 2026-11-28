@@ -53,7 +53,7 @@ The mail is for sign-up verification, resending the verification email, and pass
 
 | Variable | Example | Default | Meaning |
 | --- | --- | --- | --- |
-| `MODULES_ENABLED` | `notify,task,approval,helpdesk` | not set: `notify` only | The optional modules to turn on. The core modules `auth`, `workspace` and `chat` are always on. |
+| `MODULES_ENABLED` | `notify,task,project,approval,helpdesk` | not set: `notify` only | The optional modules to turn on. The core modules `auth`, `workspace` and `chat` are always on. |
 
 The three settings behave differently:
 
@@ -61,7 +61,7 @@ The three settings behave differently:
 | --- | --- |
 | Not set | `auth`, `workspace`, `chat`, `notify` |
 | Empty (`MODULES_ENABLED=`) | `auth`, `workspace`, `chat` only |
-| `task,helpdesk` | the core modules, `task` and `helpdesk` |
+| `task,project,helpdesk` | the core modules, `task`, `project` and `helpdesk` |
 
 Names are case-insensitive, and unknown names stop the server at startup with a message. A disabled module returns 404 for its routes and its menu items are hidden. Its data stays in the database. Restart the server after you change the value.
 

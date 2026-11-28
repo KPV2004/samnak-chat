@@ -175,4 +175,51 @@ describe("new ticket dialog", () => {
     expect(within(dialog).getByText("No queue takes tickets yet. An admin sets them up in Helpdesk settings.")).toBeInTheDocument();
     expect(within(dialog).getByRole("button", { name: "Send ticket" })).toBeDisabled();
   });
+
+describe("new ticket project link", () => {
+  const project = {
+    id: "p1",
+    workspace_id: "w1",
+    name: "Website",
+    description: "",
+    status: "active",
+    due_at: null,
+    created_by: "u1",
+    created_at: "2026-01-01T00:00:00Z",
+    updated_at: "2026-01-01T00:00:00Z",
+    archived_at: null,
+    task_count: 0,
+    ticket_count: 0,
+  };
+  const projectRoutes: Routes = {
+    "GET /api/v1/meta": () => ({ name: "samnak-chat", version: "x", modules: ["helpdesk", "project"] }),
+    "GET /api/v1/project/projects": () => ({ items: [project] }),
+  };
+
+  it("lets an admin link the new ticket to a project", async () => {
+    const user = userEvent.setup();
+    const app = renderApp({ route: "/helpdesk", routes: routes({ role: "admin" }, projectRoutes) });
+    await screen.findByRole("list", { name: "Tickets" });
+    await user.click(screen.getByRole("button", { name: "New ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "New ticket" });
+    await user.click(within(dialog).getByRole("button", { name: "More options" }));
+    await user.type(within(dialog).getByLabelText("Title"), "VPN drops");
+    await screen.findByRole("option", { name: "Website" });
+    await user.selectOptions(within(dialog).getByRole("combobox", { name: "Project" }), "p1");
+    await user.click(within(dialog).getByRole("button", { name: "Send ticket" }));
+
+    await waitFor(() => expect(app.called(create)).toHaveLength(1));
+    expect(app.called(create)[0]!.body).toMatchObject({ project_id: "p1", title: "VPN drops" });
+  });
+
+  it("does not offer the project picker to a requester who is not an agent", async () => {
+    const user = userEvent.setup();
+    renderApp({ route: "/helpdesk", routes: routes({ role: "member" }, projectRoutes) });
+    await screen.findByRole("list", { name: "Tickets" });
+    await user.click(screen.getByRole("button", { name: "New ticket" }));
+    const dialog = await screen.findByRole("dialog", { name: "New ticket" });
+    await user.click(within(dialog).getByRole("button", { name: "More options" }));
+    expect(within(dialog).queryByRole("combobox", { name: "Project" })).not.toBeInTheDocument();
+  });
+});
 });

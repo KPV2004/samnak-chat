@@ -25,6 +25,7 @@ import (
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/chat"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/helpdesk"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/notify"
+	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/task"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/workspace"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/platform/config"
@@ -65,6 +66,7 @@ func newModules() []app.Module {
 		task.New(),
 		approval.New(),
 		helpdesk.New(),
+		project.New(),
 	}
 }
 

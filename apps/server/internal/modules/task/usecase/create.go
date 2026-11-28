@@ -19,6 +19,9 @@ type CreateInput struct {
 	DueAt           *time.Time
 	Priority        domain.Priority
 	SourceMessageID string
+	ProjectID       string
+	ProjectColumnID string
+	AttachmentIDs   []string
 }
 
 // Create stores a task in a channel the caller can read and publishes
@@ -39,6 +42,9 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 		WorkspaceID: p.WorkspaceID, ChannelID: in.ChannelID, CreatorID: p.UserID, Title: in.Title, Description: in.Description,
 		AssigneeID: in.AssigneeID, DueAt: in.DueAt, Priority: in.Priority, SourceMessageID: in.SourceMessageID,
 	}, newID(), s.clock())
+	if err == nil {
+		task.ProjectID, task.ProjectColumnID = in.ProjectID, in.ProjectColumnID
+	}
 	if err != nil {
 		return domain.Task{}, err
 	}
@@ -49,6 +55,12 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	if !ok {
 		return domain.Task{}, fmt.Errorf("channel %q: %w", in.ChannelID, app.ErrNotFound)
 	}
+	if task.ProjectID != "" || task.ProjectColumnID != "" {
+		if err := s.checkBoard(ctx, p.WorkspaceID, task, domain.Patch{ColumnSet: true, ColumnID: task.ProjectColumnID}); err != nil {
+			return domain.Task{}, err
+		}
+
+	}
 	if task.AssigneeID != "" {
 		if err := s.checkAssignee(ctx, p.WorkspaceID, task.ChannelID, task.AssigneeID); err != nil {
 			return domain.Task{}, err
@@ -58,7 +70,36 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateInput) (
 	var stored domain.Task
 	err = s.d.Tx.Do(ctx, func(ctx context.Context) error {
 		var err error
+		// A bound column sets the new card's status before it is stored.
+		if task.ProjectID != "" && task.ProjectColumnID != "" {
+			col, err := s.columnInfo(ctx, p.WorkspaceID, task.ProjectID, task.ProjectColumnID)
+			if err != nil {
+				return err
+			}
+			if col.StatusKey != "" {
+				st := domain.Status(col.StatusKey)
+				if !st.Valid() {
+					return invalid("column status is not valid")
+				}
+				task.Status = st
+			}
+		}
+		// The position is read in the insert transaction, so two cards
+		// appended to the same column cannot take one place.
+		if task.ProjectColumnID != "" && task.ProjectPosition == nil {
+			if err := s.d.Repo.LockCardColumn(ctx, task.ProjectColumnID); err != nil {
+				return err
+			}
+			pos, err := s.d.Repo.NextCardPosition(ctx, task.ProjectColumnID)
+			if err != nil {
+				return err
+			}
+			task.ProjectPosition = &pos
+		}
 		if stored, err = s.d.Repo.Insert(ctx, task); err != nil {
+			return err
+		}
+		if err := s.replaceAttachments(ctx, p, stored, in.AttachmentIDs); err != nil {
 			return err
 		}
 		if err := s.publish(func(ev Events) error { return ev.Created(ctx, stored) }); err != nil {

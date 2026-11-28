@@ -2,6 +2,8 @@ package usecase
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"time"
 
 	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
@@ -17,6 +19,8 @@ func (s *Service) Get(ctx context.Context, p app.Principal, id string) (domain.T
 
 // ListQuery selects a page of tasks, newest first. Empty fields do not filter.
 type ListQuery struct {
+	ProjectID string
+	ColumnID  string
 	Assignee  string   // "me" or "any"; both are allowed, only "me" filters
 	Creator   string   // "me"
 	Statuses  []string // todo, doing, done
@@ -49,9 +53,12 @@ func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page,
 	if err != nil {
 		return Page{}, err
 	}
-	if q.Cursor != "" && !validID(q.Cursor) {
-		return Page{}, invalid("cursor is not valid")
+	board := q.ProjectID != "" || q.ColumnID != ""
+	cursor, err := decodeCursor(q.Cursor, board, q.ProjectID, q.ColumnID)
+	if err != nil {
+		return Page{}, err
 	}
+	flt.AfterPosition = coalesceCursor(cursor)
 	limit := q.Limit
 	if limit <= 0 {
 		limit = DefaultLimit
@@ -76,7 +83,7 @@ func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page,
 	}
 
 	batch := max(limit+1, scanMin)
-	after := q.Cursor
+	after := cursor.ID
 	var items []domain.Task
 	for range scanRounds {
 		rows, err := s.d.Repo.List(ctx, p.WorkspaceID, flt, after, batch)
@@ -99,19 +106,101 @@ func (s *Service) List(ctx context.Context, p app.Principal, q ListQuery) (Page,
 		if len(rows) < batch {
 			return Page{Items: items}, nil
 		}
-		after = rows[len(rows)-1].ID
+		// Advance past the last row the database returned, readable or not.
+		last := rows[len(rows)-1]
+		after = last.ID
+		if board {
+			flt.AfterPosition = coalesced(last.ProjectPosition)
+		}
 	}
 	if len(items) > limit {
-		// More tasks exist: continue after the last one shown.
 		items = items[:limit]
-		return Page{Items: items, NextCursor: items[limit-1].ID}, nil
+		return Page{Items: items, NextCursor: encodeCursor(items[limit-1], board, q.ProjectID, q.ColumnID)}, nil
 	}
 	// The scan gave up before reaching the end; continue where it stopped.
+	if board {
+		if len(items) > 0 {
+			return Page{Items: items, NextCursor: encodeCursor(items[len(items)-1], board, q.ProjectID, q.ColumnID)}, nil
+		}
+		return Page{Items: items, NextCursor: encodeCursorPosition(flt.AfterPosition, after, q.ProjectID, q.ColumnID)}, nil
+	}
 	return Page{Items: items, NextCursor: after}, nil
 }
 
+// coalesceCursor returns the cursor position, treating the zero value as no
+// cursor at all.
+func coalesceCursor(c boardCursor) *int {
+	if c.ID == "" {
+		return nil
+	}
+	return &c.Position
+}
+
+// boardCursor is the opaque cursor of a board page.
+type boardCursor struct {
+	Position  int    `json:"p"`
+	ID        string `json:"i"`
+	ProjectID string `json:"pr"`
+	ColumnID  string `json:"c"`
+}
+
+// noPosition is the COALESCE value of a card without a position: nulls sort
+// after every real position.
+const noPosition = 2147483647
+
+func coalesced(p *int) *int {
+	if p == nil {
+		v := noPosition
+		return &v
+	}
+	return p
+}
+
+func encodeCursor(t domain.Task, board bool, projectID, columnID string) string {
+	if !board {
+		return t.ID
+	}
+	return encodeCursorPosition(coalesced(t.ProjectPosition), t.ID, projectID, columnID)
+}
+
+func encodeCursorPosition(position *int, id, projectID, columnID string) string {
+	c := boardCursor{Position: noPosition, ID: id, ProjectID: projectID, ColumnID: columnID}
+	if position != nil {
+		c.Position = *position
+	}
+	raw, err := json.Marshal(c)
+	if err != nil {
+		return ""
+	}
+	return base64.RawURLEncoding.EncodeToString(raw)
+}
+
+func decodeCursor(raw string, board bool, projectID, columnID string) (boardCursor, error) {
+	if raw == "" {
+		return boardCursor{}, nil
+	}
+	if !board {
+		if !validID(raw) {
+			return boardCursor{}, invalid("cursor is not valid")
+		}
+		return boardCursor{ID: raw}, nil
+	}
+	decoded, err := base64.RawURLEncoding.DecodeString(raw)
+	if err != nil {
+		return boardCursor{}, invalid("cursor is not valid")
+	}
+	var c boardCursor
+	if err := json.Unmarshal(decoded, &c); err != nil || !validID(c.ID) {
+		return boardCursor{}, invalid("cursor is not valid")
+	}
+	if c.ProjectID != projectID || c.ColumnID != columnID {
+		return boardCursor{}, invalid("cursor belongs to another board or column")
+	}
+	return c, nil
+}
+
 func (s *Service) filter(p app.Principal, q ListQuery) (Filter, error) {
-	f := Filter{ChannelID: q.ChannelID}
+	f := Filter{ChannelID: q.ChannelID, ProjectID: q.ProjectID, ColumnID: q.ColumnID}
 	switch q.Assignee {
 	case "", "any":
 	case "me":
@@ -152,4 +241,39 @@ func (s *Service) filter(p app.Principal, q ListQuery) (Filter, error) {
 		return Filter{}, invalid("due must be overdue, today or week")
 	}
 	return f, nil
+}
+
+// ProjectIDsForUser returns the boards the user created or is assigned work
+// on, for the project module's guest visibility rule.
+func (s *Service) ProjectIDsForUser(ctx context.Context, workspaceID, userID string) ([]string, error) {
+	return s.d.Repo.ListProjectIDsForUser(ctx, workspaceID, userID)
+}
+
+// CountProjectTasks counts the cards of each board that the user may read.
+// Channels that cannot be read are left out, so a board never shows a count
+// larger than the cards the user can open.
+func (s *Service) CountProjectTasks(ctx context.Context, workspaceID, userID string, projectIDs []string) (map[string]int, error) {
+	out := map[string]int{}
+	if len(projectIDs) == 0 {
+		return out, nil
+	}
+	refs, err := s.d.Repo.ListProjectCardRefs(ctx, workspaceID, projectIDs)
+	if err != nil {
+		return nil, err
+	}
+	readable := map[string]bool{}
+	for _, ref := range refs {
+		ok, seen := readable[ref.ChannelID]
+		if !seen {
+			ok, err = s.canRead(ctx, workspaceID, ref.ChannelID, userID)
+			if err != nil {
+				return nil, err
+			}
+			readable[ref.ChannelID] = ok
+		}
+		if ok {
+			out[ref.ProjectID]++
+		}
+	}
+	return out, nil
 }
