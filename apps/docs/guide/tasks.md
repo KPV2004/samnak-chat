@@ -24,7 +24,7 @@ The task appears as a card in the channel where it was made. The card shows the 
 
 ## Change a task
 
-Change the status with the select on the task card. Only the task's creator, its assignee, an owner or an admin can edit a task or change its status.
+Change the status with the select on the task card. Only the task's creator, its assignee, an owner or an admin can edit a task or change its status. If the task is on a project board, changing its status moves its card to the first column linked to that status. See [Projects](/guide/projects).
 
 Assigning someone sends them a notification in the **Tasks assigned to you** type. See [Notifications](/guide/notifications).
 

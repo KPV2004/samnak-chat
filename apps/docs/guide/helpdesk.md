@@ -71,6 +71,10 @@ Each ticket has a thread of comments:
 
 Comments can be up to 8,000 characters.
 
+## Link a ticket to a project
+
+An agent of the queue or an admin can link a ticket to a project when opening it, and unlink it later. A requester who is not an agent cannot set the project. The project's **Tickets** tab lists the linked tickets that you can open; a ticket you cannot open is not shown.
+
 ## Who sees a ticket
 
 The requester, the agents of its queue, and admins can see a ticket. Anyone else gets a "not found" answer.

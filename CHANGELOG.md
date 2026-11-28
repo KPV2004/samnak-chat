@@ -8,6 +8,8 @@ All notable changes to Samnak Chat are listed here. The format follows [Keep a C
 
 - Documentation site in `apps/docs`, published with the landing page at `/docs/` (Thai at `/docs/th/`). It covers install, configuration, operations, the user guide for every module, the API reference generated from the OpenAPI file, and the developer pages. The landing page links to it in English and Thai.
 
+- Projects: a board with columns for the tasks of a project, drag and drop or keyboard card moves, columns that can link to a task status, archive and restore, per-column paging, task and ticket counts, task attachments, and linked helpdesk tickets. The `project` module is optional and off by default (`project` in `MODULES_ENABLED`). The docs site has a new Projects page in English and Thai.
+
 ## [0.1.0] - 2026-11-21
 
 The first release. It covers milestones M0 to M6 of the plan in [`tasks/plan.md`](tasks/plan.md), and the web redesign that followed.
