@@ -18,23 +18,9 @@ import { ArchiveProjectDialog } from "./ArchiveProjectDialog";
 import { ProjectBoard } from "./Board";
 import { NewTaskDialog } from "./NewTaskDialog";
 import { ProjectTickets } from "./ProjectTickets";
+import { asProjectStatus, projectStatuses, projectStatusKey, projectStatusTones, type ProjectStatusKey } from "./format";
 import { useBoard, useProjectApi } from "./api";
 import { TaskDetailSheet } from "./TaskDetailSheet";
-
-type StatusKey = "active" | "in_progress" | "completed";
-const statuses = ["active", "in_progress", "completed"] as const;
-const statusKey: Record<StatusKey, "project.status.active" | "project.status.in_progress" | "project.status.completed"> = {
-  active: "project.status.active",
-  in_progress: "project.status.in_progress",
-  completed: "project.status.completed",
-};
-const statusTones = {
-  active: "border-success/40 text-success",
-  in_progress: "border-warning/50 text-warning",
-  completed: "border-border text-muted-foreground",
-} as const;
-
-const asStatus = (value: string): StatusKey => (statuses.find((s) => s === value) ?? "active") as StatusKey;
 
 type Tab = "overview" | "board" | "tickets";
 
@@ -63,7 +49,7 @@ export function ProjectDetail() {
   const canRestore = canEdit && archived;
 
   const changeStatus = useMutation({
-    mutationFn: (status: StatusKey) => api.updateProject(project!.id, { status }),
+    mutationFn: (status: ProjectStatusKey) => api.updateProject(project!.id, { status }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["project"] }),
   });
 
@@ -121,7 +107,7 @@ export function ProjectDetail() {
   if (!project) return null;
 
   const due = project.due_at ? formatDateTime(project.due_at, locale) : null;
-  const status = asStatus(project.status);
+  const status = asProjectStatus(project.status);
 
   return (
     <Page
@@ -166,8 +152,8 @@ export function ProjectDetail() {
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <Badge variant="outline" className={statusTones[status]}>
-          {t(statusKey[status])}
+        <Badge variant="outline" className={projectStatusTones[status]}>
+          {t(projectStatusKey[status])}
         </Badge>
         {archived && <Badge variant="secondary">{t("project.archived")}</Badge>}
         <span className="inline-flex items-center gap-1">
@@ -197,10 +183,10 @@ export function ProjectDetail() {
           {canEdit && !archived ? (
             <label className="grid max-w-xs gap-1 text-sm">
               <span className="text-muted-foreground">{t("project.status.label")}</span>
-              <NativeSelect value={project.status} disabled={changeStatus.isPending} onChange={(e) => changeStatus.mutate(e.target.value as StatusKey)}>
-                {statuses.map((s) => (
+              <NativeSelect value={project.status} disabled={changeStatus.isPending} onChange={(e) => changeStatus.mutate(e.target.value as ProjectStatusKey)}>
+                {projectStatuses.map((s) => (
                   <option key={s} value={s}>
-                    {t(statusKey[s])}
+                    {t(projectStatusKey[s])}
                   </option>
                 ))}
               </NativeSelect>

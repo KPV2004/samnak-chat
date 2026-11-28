@@ -18,7 +18,6 @@ type Deps struct {
 	Repo  Repository
 	Log   *slog.Logger
 	Now   func() time.Time
-	Roles Permissions
 	Cards Cards
 	// Members answers which boards a user works on; it filters what a guest sees.
 	Members app.ProjectMembership

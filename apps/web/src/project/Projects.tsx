@@ -17,22 +17,8 @@ import { useNameOf } from "../chat/names";
 import { useMe, useWorkspaces } from "../state/queries";
 import { ArchiveProjectDialog } from "./ArchiveProjectDialog";
 import { CreateProjectDialog } from "./CreateProjectDialog";
+import { asProjectStatus, projectStatusKey, projectStatusTones } from "./format";
 import { useProjectApi, useProjects, type ProjectFilter } from "./api";
-
-type StatusKey = "active" | "in_progress" | "completed";
-const statuses = ["active", "in_progress", "completed"] as const;
-const statusKey: Record<StatusKey, "project.status.active" | "project.status.in_progress" | "project.status.completed"> = {
-  active: "project.status.active",
-  in_progress: "project.status.in_progress",
-  completed: "project.status.completed",
-};
-const statusTones = {
-  active: "border-success/40 text-success",
-  in_progress: "border-warning/50 text-warning",
-  completed: "border-border text-muted-foreground",
-} as const;
-
-const asStatus = (value: string): StatusKey => (statuses.find((s) => s === value) ?? "active") as StatusKey;
 
 /** Workspace projects: live and archived, with counts from the list response (P5). */
 export function Projects() {
@@ -160,7 +146,7 @@ export function Projects() {
       {shown.length > 0 && (
         <ul className="m-0 grid list-none gap-3 p-0 sm:grid-cols-2 lg:grid-cols-3">
           {shown.map((project) => {
-            const status = asStatus(project.status);
+            const status = asProjectStatus(project.status);
             const archived = project.archived_at !== null;
             return (
               <li key={project.id}>
@@ -174,8 +160,8 @@ export function Projects() {
                         {project.name}
                       </Link>
                     </h2>
-                    <Badge variant="outline" className={statusTones[status]}>
-                      {t(statusKey[status])}
+                    <Badge variant="outline" className={projectStatusTones[status]}>
+                      {t(projectStatusKey[status])}
                     </Badge>
                     {archived && <Badge variant="secondary">{t("project.archived")}</Badge>}
                   </div>

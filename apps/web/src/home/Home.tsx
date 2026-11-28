@@ -18,10 +18,10 @@ import { useSession, useSessionState } from "../state/session";
 import { useHelpdeskApi } from "../helpdesk/api";
 import { notificationTitle } from "../notify/notificationText";
 import { useTaskApi } from "../task/api";
+import { openStatuses } from "../task/view";
 import { SummaryCard, SummaryRow } from "./SummaryCard";
 
 /** Tasks due today or overdue, from the same list query (and key) as the Tasks page. */
-const openStatuses: TaskStatus[] = ["todo", "doing"];
 const taskStatusKeys: Record<TaskStatus, "task.status.todo" | "task.status.doing" | "task.status.done"> = {
   todo: "task.status.todo",
   doing: "task.status.doing",

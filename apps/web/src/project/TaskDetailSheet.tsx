@@ -19,8 +19,8 @@ import { useMe, useWorkspaces } from "../state/queries";
 import { taskStatusTones } from "../task/format";
 import { useBoard, useProjects, useTaskApiForBoard } from "./api";
 import { TaskFiles } from "./TaskFiles";
+import { taskStatuses } from "../task/view";
 
-const statuses: TaskStatus[] = ["todo", "doing", "done"];
 const priorities: TaskPriority[] = ["low", "normal", "high"];
 
 /**
@@ -154,7 +154,7 @@ function TaskEditor({ task, onClose, locked }: { task: Task; onClose: () => void
         <label className="flex items-center gap-2 text-sm">
           <span className="text-muted-foreground">{t("project.taskDetail.status")}</span>
           <NativeSelect size="sm" value={status} disabled={!canEdit} onChange={(e) => setStatus(e.target.value as TaskStatus)}>
-            {statuses.map((s) => (
+            {taskStatuses.map((s) => (
               <option key={s} value={s}>
                 {t(`task.status.${s}`)}
               </option>

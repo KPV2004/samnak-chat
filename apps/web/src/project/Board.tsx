@@ -36,9 +36,8 @@ import { errorKey } from "../lib/errors";
 import { formatDateTime } from "../lib/format";
 import { stretchedLink } from "../pages/module-ui";
 import { taskStatusTones } from "../task/format";
+import { taskStatuses } from "../task/view";
 import { invalidateBoard, useColumnCards, useProjectApi, useTaskApiForBoard } from "./api";
-
-const taskStatuses = ["todo", "doing", "done"] as const;
 
 /* eslint-disable react-hooks/refs -- dnd-kit's useSortable returns DOM refs and listener props that are meant for the rendered node. */
 

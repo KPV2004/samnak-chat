@@ -14,8 +14,7 @@ import { useChat } from "../state/chat";
 import { useTaskApi } from "./api";
 import { useModuleEnabled } from "../modules";
 import { taskStatusTones } from "./format";
-
-const statuses: TaskStatus[] = ["todo", "doing", "done"];
+import { taskStatuses } from "./view";
 
 /**
  * The `task.item` card (TASK-03): a compact attachment with the title, who has the task,
@@ -107,7 +106,7 @@ export function TaskCard({ message }: { message: Message }) {
               disabled={saving}
               onChange={(e) => void changeStatus(e.target.value as TaskStatus)}
             >
-              {statuses.map((s) => (
+              {taskStatuses.map((s) => (
                 <option key={s} value={s}>
                   {t(`task.status.${s}`)}
                 </option>

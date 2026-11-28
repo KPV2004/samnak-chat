@@ -5,7 +5,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/KPV2004/samnak-chat/apps/server/internal/app"
 	"github.com/KPV2004/samnak-chat/apps/server/internal/modules/project/domain"
 )
 
@@ -29,14 +28,6 @@ type Repository interface {
 	CountColumns(ctx context.Context, projectID string) (int, error)
 	// FirstColumnForStatus returns the first column, by position, bound to a status.
 	FirstColumnForStatus(ctx context.Context, projectID, statusKey string) (domain.Column, error)
-}
-
-// Permissions answers workspace role questions. A missing provider answers
-// false, so the safest reading wins.
-type Permissions interface {
-	// Role returns the caller's role in the workspace, or an error wrapping
-	// app.ErrNotFound when the user is not a member.
-	Role(ctx context.Context, workspaceID, userID string) (app.Role, error)
 }
 
 // Cards moves the cards of a deleted column. It is provided by the task

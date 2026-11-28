@@ -61,11 +61,6 @@ export function useColumnCards(projectId: string | undefined, column: Column | u
   });
 }
 
-export const projectKey = (workspaceId: string | null, projectId: string | undefined) =>
-  ["project", workspaceId, projectId] as const;
-export const cardsKey = (workspaceId: string | null, projectId: string | undefined, columnId?: string) =>
-  ["project-cards", workspaceId, projectId, columnId] as const;
-
 /** A card moved, was created or left: refresh every column, the board counts and the list counts. */
 export function invalidateBoard(queryClient: QueryClient) {
   void queryClient.invalidateQueries({ queryKey: ["project-cards"] });

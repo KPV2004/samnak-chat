@@ -16,13 +16,10 @@ type CreateProjectInput struct {
 	Description string
 	Status      domain.Status
 	DueAt       *time.Time
-	// Columns overrides the default three columns; nil means the defaults.
-	Columns []string
 }
 
-// Create stores a board and its columns. The workspace and creator come from
-// the Principal. A new board without explicit columns starts with "To do",
-// "In progress" and "Done" (free-name, no status key).
+// Create stores a board and its default columns. The workspace and creator come
+// from the Principal. The columns are bound to todo, doing and done.
 func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectInput) (domain.Project, []domain.Column, error) {
 	if !s.canCreate(p) {
 		return domain.Project{}, nil, fmt.Errorf("create a project: %w", app.ErrForbidden)
@@ -37,18 +34,7 @@ func (s *Service) Create(ctx context.Context, p app.Principal, in CreateProjectI
 	}
 	cols := make([]domain.Column, 0, len(domain.DefaultColumns))
 	for i, def := range domain.DefaultColumns {
-		key := ""
-		name := def.Name
-		if in.Columns != nil {
-			// Custom names stay free-name columns.
-			if i >= len(in.Columns) {
-				break
-			}
-			name, key = in.Columns[i], ""
-		} else {
-			key = def.StatusKey
-		}
-		c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: name, Position: i, StatusKey: key}, newID(), now)
+		c, err := domain.NewColumn(domain.NewColumnInput{ProjectID: proj.ID, Name: def.Name, Position: i, StatusKey: def.StatusKey}, newID(), now)
 		if err != nil {
 			return domain.Project{}, nil, err
 		}
