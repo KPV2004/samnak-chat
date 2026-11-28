@@ -289,9 +289,7 @@ func (h *Handler) update(ctx context.Context, in *updateInput) (*taskOutput, err
 	var files []string
 	if b.AttachmentIDs != nil {
 		files = make([]string, len(*b.AttachmentIDs))
-		for i, id := range *b.AttachmentIDs {
-			files[i] = id
-		}
+		copy(files, *b.AttachmentIDs)
 	}
 	t, err := h.uc.Update(ctx, p, in.ID, patch, files)
 	if err != nil {

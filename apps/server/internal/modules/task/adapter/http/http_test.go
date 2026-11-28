@@ -627,7 +627,6 @@ func TestListByProjectPagesWithAnOpaqueCursor(t *testing.T) {
 	e := newEnv(t)
 	const project = "0193f0f0-0000-7000-8000-0000000000f1"
 	const column = "0193f0f0-0000-7000-8000-0000000000f2"
-	var titles []string
 	for i := range 5 {
 		title := fmt.Sprintf("c%d", i)
 		made := e.create("alice", map[string]any{"channel_id": ch, "title": title})
@@ -636,7 +635,6 @@ func TestListByProjectPagesWithAnOpaqueCursor(t *testing.T) {
 		pos := i
 		task.ProjectPosition = &pos
 		e.repo.tasks[task.ID] = task
-		titles = append(titles, title)
 	}
 	var got []string
 	cursor := ""

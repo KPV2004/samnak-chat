@@ -101,7 +101,7 @@ func TestStatusColumnDownKeepsEditedKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	want := []struct {
 		name string
 		key  sql.NullString
